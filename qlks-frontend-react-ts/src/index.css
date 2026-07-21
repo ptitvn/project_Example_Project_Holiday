@@ -1,0 +1,138 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,400..900;1,400..900&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-serif: "Playfair Display", serif;
+  --font-sans: "Inter", sans-serif;
+
+  --color-navy: #11282f;
+  --color-navy-light: #1a3a44;
+  --color-gold: #c39d67;
+  --color-gold-hover: #b08752;
+  --color-cream: #fbfaf7;
+  
+  --color-success: #2b6c4b;
+  --color-danger: #a93c24;
+  --color-warning: #9e751d;
+
+  --radius-lg: 16px;
+  --radius-md: 10px;
+  --radius-sm: 6px;
+
+  --shadow-gold: 0 8px 20px rgba(195, 157, 103, 0.15);
+  --shadow-luxury: 0 16px 48px rgba(17, 40, 47, 0.12);
+}
+
+@layer base {
+  * {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+  }
+
+  body {
+    background-color: var(--color-cream);
+    color: #2c3539;
+    font-family: var(--font-sans);
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-serif);
+    color: var(--color-navy);
+    font-weight: 700;
+  }
+}
+
+@layer components {
+  .btn-primary {
+    @apply w-full bg-navy text-white font-semibold py-3 px-6 rounded-md border border-navy transition-all duration-300 flex items-center justify-center gap-2 hover:bg-gold hover:border-gold hover:shadow-gold disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  .btn-secondary {
+    @apply bg-white border border-gray-200 text-navy font-semibold py-2 px-5 rounded-md transition-all duration-300 flex items-center gap-2 hover:bg-gold/10 hover:border-gold/30;
+  }
+
+  .input-field {
+    @apply w-full px-4 py-3 bg-white border border-gray-200 rounded-md text-navy transition-all duration-300 focus:outline-none focus:border-gold focus:ring-4 focus:ring-gold/10 placeholder:text-gray-400;
+  }
+
+  .glass-card {
+    @apply bg-white/10 backdrop-blur-xl border border-gold/30 rounded-lg shadow-luxury;
+  }
+}
+
+@layer utilities {
+  @keyframes fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes slide-in-from-bottom {
+    from { transform: translateY(1.5rem); opacity: 0; }
+    to { transform: translateY(0); opacity: 1; }
+  }
+  @keyframes slide-in-from-top {
+    from { transform: translateY(-1.5rem); opacity: 0; }
+    to { transform: translateY(0); opacity: 1; }
+  }
+  @keyframes zoom-in {
+    from { transform: scale(0.95); opacity: 0; }
+    to { transform: scale(1); opacity: 1; }
+  }
+  
+  .animate-in {
+    animation-duration: 700ms;
+    animation-fill-mode: both;
+    animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  
+  .fade-in { animation-name: fade-in; }
+  .slide-in-from-bottom-4, .slide-in-from-bottom-8, .slide-in-from-bottom-12 { animation-name: slide-in-from-bottom; }
+  .slide-in-from-top-4 { animation-name: slide-in-from-top; }
+  .zoom-in-95, .zoom-in-105 { animation-name: zoom-in; }
+  
+  @keyframes marquee {
+    0% { transform: translateX(0); }
+    100% { transform: translateX(-50%); }
+  }
+
+  .animate-marquee {
+    display: inline-block;
+    white-space: nowrap;
+    animation: marquee 25s linear infinite;
+  }
+
+  .mask-marquee {
+    mask-image: linear-gradient(to right, transparent, black 15%, black 85%, transparent);
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  
+  body {
+    background: white !important;
+  }
+
+  aside, header, .sidebar-layout-header {
+    display: none !important;
+  }
+
+  main {
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+}
+
+@utility diagonal-stripes {
+  background-image: repeating-linear-gradient(45deg, transparent, transparent 10px, rgba(195, 157, 103, 0.05) 10px, rgba(195, 157, 103, 0.05) 20px);
+}
+
+@utility scrollbar-hidden {
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}

@@ -1,0 +1,279 @@
+package com.example.qlksbackend.service;
+
+import com.example.qlksbackend.dto.DatPhongOnlineRequest;
+import com.example.qlksbackend.dto.DatPhongResponse;
+import com.example.qlksbackend.dto.DatPhongTaiQuayRequest;
+import com.example.qlksbackend.dto.LoaiPhongResponse;
+import com.example.qlksbackend.dto.PhongResponse;
+import com.example.qlksbackend.entity.DatPhong;
+import com.example.qlksbackend.entity.KhachHang;
+import com.example.qlksbackend.entity.LoaiPhong;
+import com.example.qlksbackend.entity.Phong;
+import com.example.qlksbackend.entity.TrangThaiDatPhong;
+import com.example.qlksbackend.entity.TrangThaiPhong;
+import com.example.qlksbackend.exception.ApiException;
+import com.example.qlksbackend.repository.DatPhongRepository;
+import com.example.qlksbackend.repository.KhachHangRepository;
+import com.example.qlksbackend.repository.PhongRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.List;
+
+/**
+ * Nghiep vu Dat phong:
+ * - Ngay 5: logic kiem tra trung lich (Validate Room Availability).
+ * - Ngay 6: API dat phong online (Khach hang) va tai quay (Le tan), xem/huy don cua Khach hang.
+ */
+@Service
+@RequiredArgsConstructor
+public class DatPhongService {
+
+    private static final List<TrangThaiDatPhong> TRANG_THAI_KHONG_CHAN =
+            List.of(TrangThaiDatPhong.DA_HUY, TrangThaiDatPhong.DA_CHECKOUT);
+
+    /** Cac trang thai con co the huy duoc (chua nhan phong). */
+    private static final List<TrangThaiDatPhong> TRANG_THAI_DUOC_HUY =
+            List.of(TrangThaiDatPhong.CHO_XAC_NHAN, TrangThaiDatPhong.DA_XAC_NHAN);
+
+    private final DatPhongRepository datPhongRepository;
+    private final PhongRepository phongRepository;
+    private final KhachHangRepository khachHangRepository;
+
+    /**
+     * Tra ve true neu phong CON TRONG (co the dat) trong khoang [ngayGioNhan, ngayGioTra).
+     * (Task Breakdown - Ngay 5)
+     */
+    @Transactional(readOnly = true)
+    public boolean kiemTraConTrong(Long maPhong, LocalDateTime ngayGioNhan, LocalDateTime ngayGioTra) {
+        Phong phong = timPhong(maPhong);
+        validateKhoangThoiGian(ngayGioNhan, ngayGioTra);
+        return !datPhongRepository.existsTrungLich(phong.getMaPhong(), ngayGioNhan, ngayGioTra, TRANG_THAI_KHONG_CHAN);
+    }
+
+    /**
+     * QL - Khach hang dat phong online.
+     * Giu Phong.trangThai = TRONG (dat cho tuong lai, chua nhan phong that) - se chuyen sang
+     * DANG_O khi Check-in thuc te (Ngay 7), khong phai luc dat.
+     * (Task Breakdown - Ngay 6, dong 23)
+     */
+    @Transactional
+    public DatPhongResponse datPhongOnline(String tenDangNhap, DatPhongOnlineRequest req) {
+        KhachHang khachHang = khachHangRepository.findByTaiKhoan_TenDangNhap(tenDangNhap)
+                .orElseThrow(() -> new ApiException("Khong tim thay ho so khach hang.", "MSG02"));
+
+        Phong phong = timPhong(req.getMaPhong());
+        validateKhoangThoiGian(req.getNgayGioNhanDuKien(), req.getNgayGioTraDuKien());
+        chanNeuTrungLich(phong.getMaPhong(), req.getNgayGioNhanDuKien(), req.getNgayGioTraDuKien());
+
+        DatPhong dat = DatPhong.builder()
+                .phong(phong)
+                .khachHang(khachHang)
+                .hinhThucThue(req.getHinhThucThue())
+                .ngayGioNhanDuKien(req.getNgayGioNhanDuKien())
+                .ngayGioTraDuKien(req.getNgayGioTraDuKien())
+                .trangThai(TrangThaiDatPhong.CHO_XAC_NHAN)
+                .ghiChu(req.getGhiChu())
+                .ngayTao(LocalDateTime.now())
+                .build();
+        datPhongRepository.save(dat);
+
+        // Cap nhat trang thai phong sang DA_DAT neu dang TRONG (Ngay 6 - QLKS_SRS)
+        if (phong.getTrangThai() == TrangThaiPhong.TRONG) {
+            phong.setTrangThai(TrangThaiPhong.DA_DAT);
+            phongRepository.save(phong);
+        }
+
+        return toResponse(dat);
+    }
+
+    /**
+     * QL - Le tan dat phong tai quay cho khach vang lai (khong can tai khoan).
+     * Khach da co mat truc tiep -> cap nhat Phong.trangThai = DANG_O ngay khi dat thanh cong.
+     * (Task Breakdown - Ngay 6, dong 21)
+     */
+    @Transactional
+    public DatPhongResponse datPhongTaiQuay(DatPhongTaiQuayRequest req) {
+        Phong phong = timPhong(req.getMaPhong());
+        validateKhoangThoiGian(req.getNgayGioNhanDuKien(), req.getNgayGioTraDuKien());
+        chanNeuTrungLich(phong.getMaPhong(), req.getNgayGioNhanDuKien(), req.getNgayGioTraDuKien());
+
+        DatPhong dat = DatPhong.builder()
+                .phong(phong)
+                .hoTenKhach(req.getHoTenKhach())
+                .soDienThoaiKhach(req.getSoDienThoaiKhach())
+                .hinhThucThue(req.getHinhThucThue())
+                .ngayGioNhanDuKien(req.getNgayGioNhanDuKien())
+                .ngayGioTraDuKien(req.getNgayGioTraDuKien())
+                .trangThai(TrangThaiDatPhong.DA_XAC_NHAN)
+                .ghiChu(req.getGhiChu())
+                .ngayTao(LocalDateTime.now())
+                .build();
+        datPhongRepository.save(dat);
+
+        phong.setTrangThai(TrangThaiPhong.DANG_O);
+        phongRepository.save(phong);
+
+        return toResponse(dat);
+    }
+
+    /** QL - Khach hang xem danh sach don dat phong cua chinh minh. (Ngay 6, dong 24) */
+    @Transactional(readOnly = true)
+    public List<DatPhongResponse> danhSachCuaKhachHang(String tenDangNhap) {
+        KhachHang khachHang = khachHangRepository.findByTaiKhoan_TenDangNhap(tenDangNhap)
+                .orElseThrow(() -> new ApiException("Khong tim thay ho so khach hang.", "MSG02"));
+        return datPhongRepository.findByKhachHang_MaKHOrderByNgayGioNhanDuKienDesc(khachHang.getMaKH())
+                .stream().map(this::toResponse).toList();
+    }
+
+    /** Le tan xem toan bo don dat phong (moi nhat truoc) de tiep nhan/xu ly. */
+    @Transactional(readOnly = true)
+    public List<DatPhongResponse> danhSachTatCa() {
+        return datPhongRepository.findAllByOrderByNgayTaoDesc().stream().map(this::toResponse).toList();
+    }
+
+    /**
+     * QL - Khach hang huy don cua chinh minh. Chi huy duoc khi don CHUA nhan phong
+     * (CHO_XAC_NHAN hoac DA_XAC_NHAN); khong huy duoc don da Check-in/Check-out.
+     * (Task Breakdown - Ngay 6, dong 24)
+     */
+    @Transactional
+    public void huyDonCuaKhachHang(String tenDangNhap, Long maDatPhong) {
+        KhachHang khachHang = khachHangRepository.findByTaiKhoan_TenDangNhap(tenDangNhap)
+                .orElseThrow(() -> new ApiException("Khong tim thay ho so khach hang.", "MSG02"));
+
+        DatPhong dat = datPhongRepository.findById(maDatPhong)
+                .orElseThrow(() -> new ApiException("Khong tim thay don dat phong.", "MSG02"));
+
+        if (dat.getKhachHang() == null || !dat.getKhachHang().getMaKH().equals(khachHang.getMaKH())) {
+            throw new ApiException("Ban khong co quyen huy don nay.", "MSG02");
+        }
+        if (!TRANG_THAI_DUOC_HUY.contains(dat.getTrangThai())) {
+            throw new ApiException("Don da nhan phong hoac da hoan tat, khong the huy.", "MSG02");
+        }
+
+        dat.setTrangThai(TrangThaiDatPhong.DA_HUY);
+        datPhongRepository.save(dat);
+
+        // Tra lai trang thai TRONG neu phong dang o trang thai DA_DAT
+        if (dat.getPhong().getTrangThai() == TrangThaiPhong.DA_DAT) {
+            dat.getPhong().setTrangThai(TrangThaiPhong.TRONG);
+            phongRepository.save(dat.getPhong());
+        }
+    }
+
+    /**
+     * QL - Le tan/Admin xac nhan 1 don dat online dang "Cho xac nhan".
+     * Day la buoc con thieu giua "Khach dat" va "Check-in" theo Hinh 2.4 - QLKS_SRS.docx.
+     */
+    @Transactional
+    public DatPhongResponse xacNhanDon(Long maDatPhong) {
+        DatPhong dat = datPhongRepository.findById(maDatPhong)
+                .orElseThrow(() -> new ApiException("Khong tim thay don dat phong.", "MSG02"));
+
+        if (dat.getTrangThai() != TrangThaiDatPhong.CHO_XAC_NHAN) {
+            throw new ApiException("Chi xac nhan duoc don dang o trang thai Cho xac nhan.", "MSG02");
+        }
+
+        dat.setTrangThai(TrangThaiDatPhong.DA_XAC_NHAN);
+        datPhongRepository.save(dat);
+
+        // Dam bao phong chuyen sang DA_DAT khi don duoc xac nhan
+        Phong phong = dat.getPhong();
+        if (phong.getTrangThai() == TrangThaiPhong.TRONG) {
+            phong.setTrangThai(TrangThaiPhong.DA_DAT);
+            phongRepository.save(phong);
+        }
+
+        return toResponse(dat);
+    }
+
+    /**
+     * QL - Le tan/Admin tu choi/huy 1 don (dat online HOAC dat tai quay) khi don CHUA nhan phong.
+     * Dung khi vd het phong thuc te, khach bao huy qua dien thoai, v.v.
+     */
+    @Transactional
+    public void huyDonBoiLeTan(Long maDatPhong) {
+        DatPhong dat = datPhongRepository.findById(maDatPhong)
+                .orElseThrow(() -> new ApiException("Khong tim thay don dat phong.", "MSG02"));
+
+        if (!TRANG_THAI_DUOC_HUY.contains(dat.getTrangThai())) {
+            throw new ApiException("Don da nhan phong hoac da hoan tat, khong the huy.", "MSG02");
+        }
+
+        dat.setTrangThai(TrangThaiDatPhong.DA_HUY);
+        datPhongRepository.save(dat);
+
+        // Neu don lam Phong chuyen DANG_O hoac DA_DAT thi tra lai TRONG khi huy.
+        if (dat.getPhong().getTrangThai() == TrangThaiPhong.DANG_O || dat.getPhong().getTrangThai() == TrangThaiPhong.DA_DAT) {
+            dat.getPhong().setTrangThai(TrangThaiPhong.TRONG);
+            phongRepository.save(dat.getPhong());
+        }
+    }
+
+    // ---------------------------------------------------------------------
+
+    private void validateKhoangThoiGian(LocalDateTime ngayGioNhan, LocalDateTime ngayGioTra) {
+        if (ngayGioNhan == null || ngayGioTra == null) {
+            throw new ApiException("Vui long nhap day du ngay gio nhan va ngay gio tra.", "MSG02");
+        }
+        if (!ngayGioTra.isAfter(ngayGioNhan)) {
+            throw new ApiException("Ngay gio tra phai sau ngay gio nhan.", "MSG02");
+        }
+    }
+
+    private void chanNeuTrungLich(Long maPhong, LocalDateTime ngayGioNhan, LocalDateTime ngayGioTra) {
+        boolean trungLich = datPhongRepository.existsTrungLich(maPhong, ngayGioNhan, ngayGioTra, TRANG_THAI_KHONG_CHAN);
+        if (trungLich) {
+            throw new ApiException("Phong da co nguoi dat trong khoang thoi gian nay.", "MSG02");
+        }
+    }
+
+    private Phong timPhong(Long maPhong) {
+        return phongRepository.findById(maPhong)
+                .orElseThrow(() -> new ApiException("Khong tim thay phong.", "MSG02"));
+    }
+
+    private BigDecimal tinhTamTinh(DatPhong dat) {
+        LoaiPhong lp = dat.getPhong().getLoaiPhong();
+        Duration khoang = Duration.between(dat.getNgayGioNhanDuKien(), dat.getNgayGioTraDuKien());
+        if (dat.getHinhThucThue() == com.example.qlksbackend.entity.HinhThucThue.THEO_GIO) {
+            long soGio = Math.max(1, (long) Math.ceil(khoang.toMinutes() / 60.0));
+            return lp.getGiaTheoGio().multiply(BigDecimal.valueOf(soGio));
+        }
+        long soNgay = Math.max(1, (long) Math.ceil(khoang.toHours() / 24.0));
+        return lp.getGiaTheoNgay().multiply(BigDecimal.valueOf(soNgay));
+    }
+
+    private PhongResponse toPhongResponse(Phong p) {
+        LoaiPhong lp = p.getLoaiPhong();
+        LoaiPhongResponse lpRes = new LoaiPhongResponse(
+                lp.getMaLoaiPhong(), lp.getTenLoaiPhong(), lp.getGiaTheoGio(),
+                lp.getGiaTheoNgay(), lp.getSucChua(), lp.getMoTa());
+        return new PhongResponse(p.getMaPhong(), p.getSoPhong(), p.getTang(), p.getTrangThai(), lpRes);
+    }
+
+    /** Public de HoaDonService (Ngay 7) tai su dung khi tra ve response sau Check-in/Check-out. */
+    public DatPhongResponse toResponse(DatPhong dat) {
+        String tenKhach = dat.getKhachHang() != null ? dat.getKhachHang().getHoTen() : dat.getHoTenKhach();
+        String sdtKhach = dat.getKhachHang() != null ? dat.getKhachHang().getSoDienThoai() : dat.getSoDienThoaiKhach();
+
+        return new DatPhongResponse(
+                dat.getMaDatPhong(),
+                toPhongResponse(dat.getPhong()),
+                tenKhach,
+                sdtKhach,
+                dat.getHinhThucThue(),
+                dat.getNgayGioNhanDuKien(),
+                dat.getNgayGioTraDuKien(),
+                dat.getTrangThai(),
+                dat.getGhiChu(),
+                dat.getNgayTao(),
+                tinhTamTinh(dat)
+        );
+    }
+}
