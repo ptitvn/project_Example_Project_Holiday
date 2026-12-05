@@ -3,14 +3,17 @@ import type {
   ApiResponse,
   DichVu,
   DichVuRequest,
+  KhuyenMai,
   LoaiPhong,
   LoaiPhongRequest,
   Phong,
   PhongRequest,
+  TimPhongFilters,
+  TongQuanDanhGia,
   TrangThaiPhong,
 } from "../types/auth";
 
-/* ================= QL12 - Loai phong ================= */
+/* ================= QL12 - Loại phòng ================= */
 
 export async function listLoaiPhong(): Promise<LoaiPhong[]> {
   const res = (await api.get("/admin/loai-phong")) as unknown as ApiResponse<LoaiPhong[]>;
@@ -31,7 +34,7 @@ export async function deleteLoaiPhong(maLoaiPhong: number): Promise<void> {
   await api.delete(`/admin/loai-phong/${maLoaiPhong}`);
 }
 
-/* ================= QL13 - Phong (+ tim kiem/loc) ================= */
+/* ================= QL13 - Phòng (+ tìm kiếm/lọc) ================= */
 
 export async function listPhong(filters?: { soPhong?: string; trangThai?: TrangThaiPhong }): Promise<Phong[]> {
   const res = (await api.get("/admin/phong", { params: filters })) as unknown as ApiResponse<Phong[]>;
@@ -52,7 +55,6 @@ export async function deletePhong(maPhong: number): Promise<void> {
   await api.delete(`/admin/phong/${maPhong}`);
 }
 
-/** Admin doi truc tiep trang thai 1 phong (vd: Dang don -> Trong khi da don xong). */
 export async function doiTrangThaiPhong(maPhong: number, trangThai: TrangThaiPhong): Promise<Phong> {
   const res = (await api.put(`/admin/phong/${maPhong}/trang-thai`, null, {
     params: { trangThai },
@@ -60,13 +62,33 @@ export async function doiTrangThaiPhong(maPhong: number, trangThai: TrangThaiPho
   return res.data;
 }
 
-/** Khach hang tim phong con trong (API cong khai /api/phong/tim-kiem). */
-export async function timPhongCongKhai(filters?: { soPhong?: string; trangThai?: TrangThaiPhong }): Promise<Phong[]> {
+/** Khách hàng tìm phòng công khai có lọc nâng cao (theo ngày giờ, hạng phòng, sức chứa, giá). */
+export async function timPhongCongKhai(filters?: TimPhongFilters): Promise<Phong[]> {
   const res = (await api.get("/phong/tim-kiem", { params: filters })) as unknown as ApiResponse<Phong[]>;
   return res.data;
 }
 
-/* ================= QL14 - Dich vu ================= */
+export async function listLoaiPhongCongKhai(): Promise<LoaiPhong[]> {
+  const res = (await api.get("/phong/loai-phong")) as unknown as ApiResponse<LoaiPhong[]>;
+  return res.data;
+}
+
+export async function listDichVuCongKhai(): Promise<DichVu[]> {
+  const res = (await api.get("/phong/dich-vu")) as unknown as ApiResponse<DichVu[]>;
+  return res.data;
+}
+
+export async function getDanhGiaCongKhai(): Promise<TongQuanDanhGia> {
+  const res = (await api.get("/phong/danh-gia")) as unknown as ApiResponse<TongQuanDanhGia>;
+  return res.data;
+}
+
+export async function listKhuyenMaiCongKhai(): Promise<KhuyenMai[]> {
+  const res = (await api.get("/phong/khuyen-mai")) as unknown as ApiResponse<KhuyenMai[]>;
+  return res.data;
+}
+
+/* ================= QL14 - Dịch vụ ================= */
 
 export async function listDichVu(): Promise<DichVu[]> {
   const res = (await api.get("/admin/dich-vu")) as unknown as ApiResponse<DichVu[]>;

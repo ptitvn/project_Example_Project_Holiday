@@ -1,0 +1,111 @@
+name: royal-hotel-devops
+
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: qlks-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-qlks_root_secret_2026}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-qlks}
+      MYSQL_USER: ${MYSQL_USER:-qlks_app}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-qlks_app_secret_2026}
+      TZ: Asia/Ho_Chi_Minh
+    ports:
+      - "3307:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u root -p$${MYSQL_ROOT_PASSWORD} --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 25s
+    networks:
+      - qlks-network
+
+  backend:
+    build:
+      context: ./qlks-backend
+      dockerfile: Dockerfile
+    container_name: qlks-backend
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      SERVER_PORT: 8080
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-qlks}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Ho_Chi_Minh&createDatabaseIfNotExist=true
+      SPRING_DATASOURCE_USERNAME: ${MYSQL_USER:-qlks_app}
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:-qlks_app_secret_2026}
+      QLKS_JWT_SECRET: ${QLKS_JWT_SECRET:-royal-hotel-super-secret-jwt-key-change-me-in-production-64chars}
+      QLKS_JWT_EXPIRATION_MS: ${QLKS_JWT_EXPIRATION_MS:-86400000}
+      JPA_DDL_AUTO: ${JPA_DDL_AUTO:-update}
+      JPA_SHOW_SQL: ${JPA_SHOW_SQL:-false}
+    ports:
+      - "${BACKEND_PORT:-8080}:8080"
+    networks:
+      - qlks-network
+
+  frontend:
+    build:
+      context: ./qlks-frontend-react-ts
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: /api
+    container_name: qlks-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${FRONTEND_PORT:-80}:80"
+    networks:
+      - qlks-network
+
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    container_name: qlks-prometheus
+    restart: unless-stopped
+    depends_on:
+      - backend
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus/alert-rules.yml:/etc/prometheus/alert-rules.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.retention.time=15d"
+    ports:
+      - "${PROMETHEUS_PORT:-9090}:9090"
+    networks:
+      - qlks-network
+
+  grafana:
+    image: grafana/grafana:11.5.2
+    container_name: qlks-grafana
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/royal-hotel-overview.json
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "${GRAFANA_PORT:-3000}:3000"
+    networks:
+      - qlks-network
+
+networks:
+  qlks-network:
+    driver: bridge
+
+volumes:
+  mysql_data:
+  prometheus_data:
+  grafana_data:

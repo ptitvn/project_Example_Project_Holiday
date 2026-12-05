@@ -1,0 +1,207 @@
+name: Royal Hotel CI/CD & DevSecOps Pipeline
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+  workflow_dispatch:
+
+env:
+  REGISTRY: ghcr.io
+
+permissions:
+  contents: read
+  packages: write
+  security-events: write
+
+jobs:
+  # =====================================================================
+  # 1. BACKEND CI: Compile & Full JUnit + Integration Tests (with MySQL)
+  # =====================================================================
+  backend-ci:
+    name: Backend Test & Build (Spring Boot)
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: test_root_password
+          MYSQL_DATABASE: qlks
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h localhost -u root -ptest_root_password"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17 (Corretto)
+        uses: actions/setup-java@v4
+        with:
+          distribution: corretto
+          java-version: "17"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run Backend Tests & Build BootJar
+        working-directory: qlks-backend
+        env:
+          SPRING_DATASOURCE_URL: jdbc:mysql://127.0.0.1:3306/qlks?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Ho_Chi_Minh&createDatabaseIfNotExist=true
+          SPRING_DATASOURCE_USERNAME: root
+          SPRING_DATASOURCE_PASSWORD: test_root_password
+        run: |
+          chmod +x gradlew
+          ./gradlew test bootJar --no-daemon
+
+  # =====================================================================
+  # 2. FRONTEND CI: Lint, TypeScript Check & Production Bundle
+  # =====================================================================
+  frontend-ci:
+    name: Frontend Lint & Build (React + TS)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: qlks-frontend-react-ts/package-lock.json
+
+      - name: Install dependencies
+        working-directory: qlks-frontend-react-ts
+        run: npm ci
+
+      - name: Run Oxlint
+        working-directory: qlks-frontend-react-ts
+        run: npm run lint
+
+      - name: Build production bundle
+        working-directory: qlks-frontend-react-ts
+        env:
+          VITE_API_BASE_URL: /api
+        run: npm run build
+
+  # =====================================================================
+  # 3. DEVSECOPS: Build Docker Images, Trivy Security Scan & Push GHCR
+  # =====================================================================
+  docker-build-scan-push:
+    name: Docker Build, Trivy Scan & Push GHCR
+    runs-on: ubuntu-latest
+    needs: [backend-ci, frontend-ci]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set lowercase owner name
+        id: repo
+        run: echo "owner=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry (GHCR)
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build Backend Docker Image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./qlks-backend
+          file: ./qlks-backend/Dockerfile
+          load: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ steps.repo.outputs.owner }}/qlks-backend:latest
+            ${{ env.REGISTRY }}/${{ steps.repo.outputs.owner }}/qlks-backend:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build Frontend Docker Image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./qlks-frontend-react-ts
+          file: ./qlks-frontend-react-ts/Dockerfile
+          load: true
+          build-args: |
+            VITE_API_BASE_URL=/api
+          tags: |
+            ${{ env.REGISTRY }}/${{ steps.repo.outputs.owner }}/qlks-frontend:latest
+            ${{ env.REGISTRY }}/${{ steps.repo.outputs.owner }}/qlks-frontend:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Trivy Vulnerability Scan (Backend Image)
+        uses: aquasecurity/trivy-action@0.30.0
+        with:
+          image-ref: ${{ env.REGISTRY }}/${{ steps.repo.outputs.owner }}/qlks-backend:${{ github.sha }}
+          format: table
+          exit-code: "0"
+          severity: CRITICAL,HIGH
+
+      - name: Trivy Vulnerability Scan (Frontend Image)
+        uses: aquasecurity/trivy-action@0.30.0
+        with:
+          image-ref: ${{ env.REGISTRY }}/${{ steps.repo.outputs.owner }}/qlks-frontend:${{ github.sha }}
+          format: table
+          exit-code: "0"
+          severity: CRITICAL,HIGH
+
+      - name: Push Images to GHCR
+        if: github.event_name != 'pull_request'
+        run: |
+          docker push ${{ env.REGISTRY }}/${{ steps.repo.outputs.owner }}/qlks-backend:latest
+          docker push ${{ env.REGISTRY }}/${{ steps.repo.outputs.owner }}/qlks-backend:${{ github.sha }}
+          docker push ${{ env.REGISTRY }}/${{ steps.repo.outputs.owner }}/qlks-frontend:latest
+          docker push ${{ env.REGISTRY }}/${{ steps.repo.outputs.owner }}/qlks-frontend:${{ github.sha }}
+
+  # =====================================================================
+  # 4. CONTINUOUS DEPLOYMENT (VPS): Auto-runs once VPS_HOST secret is added
+  # =====================================================================
+  deploy-vps:
+    name: Deploy to Production VPS (Optional)
+    runs-on: ubuntu-latest
+    needs: [docker-build-scan-push]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main')
+    steps:
+      - name: Check if VPS secrets are configured
+        id: check_vps
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          if [ -z "$VPS_HOST" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "VPS_HOST secret chua duoc cau hinh -> Bo qua buoc deploy VPS (Images da duoc push len GHCR thanh cong)."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Deploy via SSH to VPS
+        if: steps.check_vps.outputs.configured == 'true'
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          script: |
+            set -e
+            cd /opt/royal-hotel
+            git pull origin master || git pull origin main
+            docker compose -f docker-compose.prod.yml pull
+            docker compose -f docker-compose.prod.yml up -d --remove-orphans
+            docker image prune -f
+            echo "Waiting for backend healthcheck..."
+            sleep 10
+            curl -fsS http://127.0.0.1/api/health

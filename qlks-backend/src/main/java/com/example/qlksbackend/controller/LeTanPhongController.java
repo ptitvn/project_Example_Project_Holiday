@@ -3,12 +3,14 @@ package com.example.qlksbackend.controller;
 import com.example.qlksbackend.dto.ApiResponse;
 import com.example.qlksbackend.dto.PhongResponse;
 import com.example.qlksbackend.dto.SoDoPhongResponse;
+import com.example.qlksbackend.entity.TrangThaiPhong;
 import com.example.qlksbackend.service.PhongService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -34,5 +36,13 @@ public class LeTanPhongController {
     public ApiResponse<PhongResponse> danDonXongPhong(@PathVariable Long maPhong) {
         return ApiResponse.ok("Da danh dau phong don xong, san sang cho khach moi!", "MSG01",
                 phongService.danhDauDonXong(maPhong));
+    }
+
+    /** Le tan chuyen trang thai buong phong (TRONG <-> DANG_DON). */
+    @PutMapping("/{maPhong}/trang-thai")
+    public ApiResponse<PhongResponse> chuyenTrangThai(@PathVariable Long maPhong,
+                                                      @RequestParam TrangThaiPhong trangThai) {
+        return ApiResponse.ok("Da cap nhat trang thai buong phong.", "MSG01",
+                phongService.chuyenTrangThaiBuongPhong(maPhong, trangThai));
     }
 }

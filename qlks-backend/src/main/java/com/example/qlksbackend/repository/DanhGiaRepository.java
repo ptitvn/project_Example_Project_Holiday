@@ -14,4 +14,6 @@ public interface DanhGiaRepository extends JpaRepository<DanhGia, Long> {
     @Query("select dg.datPhong.maDatPhong from DanhGia dg " +
             "where dg.datPhong.khachHang.taiKhoan.tenDangNhap = :tenDangNhap")
     List<Long> findMaDatPhongDaDanhGia(@Param("tenDangNhap") String tenDangNhap);
+
+    List<DanhGia> findAllByOrderByNgayDanhGiaDesc();
 }

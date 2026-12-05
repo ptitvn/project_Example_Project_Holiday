@@ -35,4 +35,7 @@ public class DatPhongTaiQuayRequest {
     private String soDienThoaiKhach;
 
     private String ghiChu;
+
+    /** Neu true, he thong thuc hien Check-in luon cho khach vang lai nhan phong ngay tai quay. */
+    private Boolean checkInNgay;
 }

@@ -123,6 +123,20 @@ public class PhongService {
         return toResponse(p);
     }
 
+    /** Le tan/Admin chuyen phong TRONG <-> DANG_DON (yeu cau buong phong don dep / bao tri nhe). */
+    @Transactional
+    public PhongResponse chuyenTrangThaiBuongPhong(Long maPhong, TrangThaiPhong trangThaiMoi) {
+        Phong p = timPhong(maPhong);
+        if (p.getTrangThai() == TrangThaiPhong.DANG_O) {
+            throw new ApiException("Phong dang co khach luu tru, vui long Check-out hoac Doi phong truoc.", "MSG02");
+        }
+        if (trangThaiMoi != TrangThaiPhong.TRONG && trangThaiMoi != TrangThaiPhong.DANG_DON) {
+            throw new ApiException("Chi cho phep chuyen giua trang thai TRONG va DANG_DON.", "MSG02");
+        }
+        p.setTrangThai(trangThaiMoi);
+        return toResponse(p);
+    }
+
     @Transactional
     public void xoa(Long maPhong) {
         Phong p = timPhong(maPhong);

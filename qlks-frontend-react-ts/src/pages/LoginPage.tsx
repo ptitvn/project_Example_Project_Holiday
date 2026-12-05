@@ -3,12 +3,21 @@ import { Link, useNavigate } from "react-router-dom";
 import { login } from "../api/authApi";
 import { ApiClientError } from "../api/client";
 import { useAuth, homePathForRole } from "../auth/AuthContext";
-import { IconCrown } from "../components/Icons";
-import { Loader2, AlertCircle } from "lucide-react";
+import {
+  AlertCircle,
+  Building2,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Loader2,
+  Mail,
+} from "lucide-react";
 
 export default function LoginPage() {
   const [tenDangNhap, setTenDangNhap] = useState("");
   const [matKhau, setMatKhau] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -24,149 +33,152 @@ export default function LoginPage() {
       saveSession(data);
       navigate(homePathForRole(data.vaiTro), { replace: true });
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Đã xảy ra lỗi, vui lòng thử lại.");
+      setError(err instanceof ApiClientError ? err.message : "Không thể kết nối tới máy chủ, vui lòng kiểm tra lại Backend.");
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <div className="relative min-h-screen w-full flex items-center justify-center p-6 overflow-hidden bg-navy">
-      {/* Background Image Layer */}
-      <div 
-        className="absolute inset-0 z-0 bg-cover bg-center transition-transform duration-[20000ms] scale-110 motion-safe:animate-pulse"
-        style={{ 
-          backgroundImage: `url('https://images.unsplash.com/photo-1758413352731-d6f9ce3b59d9?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTAwNDR8MHwxfHNlYXJjaHwxfHxMdXh1cnklMjBob3RlbCUyMGxvYmJ5JTIwYXQlMjBuaWdodCUyMHdpdGglMjB3YXJtJTIwYW1iaWVudCUyMGxpZ2h0aW5nJTIwYW5kJTIwbWFyYmxlJTIwZmxvb3JzfGVufDB8fHx8MTc4MzkxNDA4OHww&ixlib=rb-4.1.0&q=85')`,
-          animationDuration: '30s',
-        }}
-      />
-      
-      {/* Dark Overlay with Gradient */}
-      <div className="absolute inset-0 z-0 bg-gradient-to-br from-navy/90 via-navy/70 to-navy/90 backdrop-blur-[2px]" />
+    <div className="min-h-screen grid grid-cols-1 lg:grid-cols-12 bg-cream">
+      {/* Left Brand Showcase */}
+      <div className="hidden lg:flex lg:col-span-5 bg-navy text-white p-12 flex-col justify-between relative overflow-hidden">
+        <div
+          className="absolute inset-0 bg-cover bg-center opacity-20"
+          style={{
+            backgroundImage:
+              "url('https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=1400&q=80')",
+          }}
+        />
+        <div className="absolute inset-0 bg-gradient-to-b from-navy/90 via-navy/85 to-navy" />
 
-      {/* Luxury Motifs */}
-      <div className="absolute inset-0 z-10 opacity-10 pointer-events-none diagonal-stripes" />
-      
-      {/* Floating Decorative Elements */}
-      <div className="absolute top-1/4 -left-20 w-64 h-64 border border-gold/20 rounded-full z-10 hidden lg:block animate-pulse" />
-      <div className="absolute bottom-1/4 -right-20 w-80 h-80 border border-gold/10 rounded-full z-10 hidden lg:block animate-pulse" style={{ animationDelay: '1s' }} />
-
-      {/* Main Content */}
-      <main className="relative z-20 w-full max-w-lg">
-        <div className="glass-card p-8 md:p-12 backdrop-blur-3xl border-white/10 shadow-2xl overflow-hidden group">
-          {/* Top Accent Bar */}
-          <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-gold to-transparent opacity-50" />
-          
-          <div className="flex flex-col items-center mb-10 text-center animate-in fade-in slide-in-from-top-4 duration-1000">
-            <div className="w-20 h-20 bg-gold/10 rounded-full flex items-center justify-center mb-6 ring-1 ring-gold/30 relative">
-              <IconCrown className="text-gold animate-bounce" style={{ animationDuration: '3s' }} size={40} />
-              <div className="absolute inset-0 rounded-full border border-gold/20 scale-125 animate-ping opacity-20" />
-            </div>
-            
-            <h1 className="text-4xl font-serif text-white tracking-widest mb-1">
+        <div className="relative z-10 flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-gold/20 border border-gold/40 flex items-center justify-center text-gold">
+            <Building2 size={22} />
+          </div>
+          <div>
+            <span className="text-xl font-serif font-bold tracking-wide text-white">
               ROYAL <span className="text-gold">HOTEL</span>
-            </h1>
-            <div className="flex items-center gap-2 mb-4">
-              <div className="h-px w-8 bg-gold/40" />
-              <p className="text-gold font-medium text-[10px] uppercase tracking-[0.3em]">Management Suite</p>
-              <div className="h-px w-8 bg-gold/40" />
+            </span>
+            <span className="block text-xs text-white/60">Property Management System</span>
+          </div>
+        </div>
+
+        <div className="relative z-10 space-y-6 my-auto">
+          <h1 className="text-3xl xl:text-4xl font-serif font-bold text-white leading-snug">
+            Quản lý khách sạn trực quan, nhanh chóng & chính xác.
+          </h1>
+          <p className="text-white/75 text-sm leading-relaxed">
+            Hệ thống tích hợp toàn diện cho Khách đặt phòng trực tuyến, Lễ tân điều phối sơ đồ buồng phòng và Quản trị viên giám sát doanh thu thời gian thực.
+          </p>
+          <ul className="space-y-3 pt-2 text-sm text-white/85">
+            <li className="flex items-center gap-2.5">
+              <CheckCircle2 size={17} className="text-gold shrink-0" />
+              Sơ đồ phòng trực quan theo tầng, đổi phòng & gọi dịch vụ 1 chạm
+            </li>
+            <li className="flex items-center gap-2.5">
+              <CheckCircle2 size={17} className="text-gold shrink-0" />
+              Tự động tính tiền phòng theo giờ/ngày, áp mã khuyến mãi & in hoá đơn
+            </li>
+            <li className="flex items-center gap-2.5">
+              <CheckCircle2 size={17} className="text-gold shrink-0" />
+              Báo cáo doanh thu, xuất Excel & quản lý đánh giá khách hàng
+            </li>
+          </ul>
+        </div>
+
+        <p className="relative z-10 text-xs text-white/45">
+          © {new Date().getFullYear()} Royal Hotel Management System
+        </p>
+      </div>
+
+      {/* Right Form */}
+      <div className="lg:col-span-7 flex items-center justify-center p-6 sm:p-10">
+        <div className="w-full max-w-md bg-white border border-slate-200/90 rounded-2xl shadow-sm p-7 sm:p-9 space-y-6">
+          <div className="space-y-1.5">
+            <div className="flex lg:hidden items-center gap-2.5 mb-4">
+              <div className="w-9 h-9 rounded-lg bg-navy text-gold flex items-center justify-center">
+                <Building2 size={18} />
+              </div>
+              <span className="text-lg font-serif font-bold text-navy">
+                ROYAL <span className="text-gold">HOTEL</span>
+              </span>
             </div>
+            <h2 className="text-2xl font-bold text-navy">Đăng nhập hệ thống</h2>
+            <p className="text-sm text-slate-500">
+              Nhập email tài khoản của bạn để vào trang làm việc hoặc đặt phòng.
+            </p>
           </div>
 
-          <div className="animate-in fade-in slide-in-from-bottom-4 duration-700 delay-300 fill-mode-both">
-            <div className="text-center mb-8">
-              <h2 className="text-2xl text-white font-serif mb-2">Đăng nhập hệ thống</h2>
-              <p className="text-cream/50 text-sm font-light italic">Vui lòng sử dụng tài khoản định danh để tiếp tục</p>
+          {error && (
+            <div className="p-3.5 bg-red-50 border border-red-200 rounded-xl flex items-start gap-2.5 text-red-700 text-sm">
+              <AlertCircle size={18} className="mt-0.5 shrink-0" />
+              <span>{error}</span>
             </div>
+          )}
 
-            {error && (
-              <div className="mb-8 p-4 bg-danger/10 border border-danger/20 rounded-sm flex items-start gap-3 text-danger/90 animate-in fade-in zoom-in-95">
-                <AlertCircle size={18} className="mt-0.5 shrink-0" />
-                <span className="text-sm">{error}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleSubmit} className="space-y-8">
-              <div className="relative group/field">
-                <label className="block text-[10px] font-bold text-gold/80 uppercase tracking-widest mb-1 transition-colors group-focus-within/field:text-gold">
-                  Định danh người dùng
-                </label>
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="space-y-1.5">
+              <label className="block text-xs font-semibold text-slate-700">Email / Tên đăng nhập</label>
+              <div className="relative">
+                <Mail size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
                   type="text"
-                  placeholder="Email hoặc Tên đăng nhập"
-                  className="w-full bg-transparent border-b border-white/20 py-3 text-white placeholder:text-white/20 focus:outline-none focus:border-gold transition-all duration-500"
+                  placeholder="Nhập email hoặc tên đăng nhập"
+                  className="input-field pl-10"
                   value={tenDangNhap}
                   onChange={(e) => setTenDangNhap(e.target.value)}
                   autoComplete="username"
                   required
                 />
               </div>
-              
-              <div className="relative group/field">
-                <label className="block text-[10px] font-bold text-gold/80 uppercase tracking-widest mb-1 transition-colors group-focus-within/field:text-gold">
-                  Mật mã bảo mật
-                </label>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-xs font-semibold text-slate-700">Mật khẩu</label>
+              <div className="relative">
+                <KeyRound size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
-                  type="password"
-                  placeholder="••••••••••••"
-                  className="w-full bg-transparent border-b border-white/20 py-3 text-white placeholder:text-white/20 focus:outline-none focus:border-gold transition-all duration-500"
+                  type={showPassword ? "text" : "password"}
+                  placeholder="Nhập mật khẩu"
+                  className="input-field pl-10 pr-10"
                   value={matKhau}
                   onChange={(e) => setMatKhau(e.target.value)}
                   autoComplete="current-password"
                   required
                 />
-              </div>
-
-              <div className="pt-4">
                 <button
-                  type="submit"
-                  disabled={loading}
-                  className="group relative w-full overflow-hidden bg-navy-light text-white font-bold py-4 rounded-sm transition-all hover:shadow-[0_0_20px_rgba(195,157,103,0.3)] disabled:opacity-70 flex items-center justify-center gap-3 uppercase tracking-[0.2em] text-[10px] border border-gold/20"
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1"
+                  tabIndex={-1}
+                  aria-label="Hiện/ẩn mật khẩu"
                 >
-                  <div className="absolute inset-0 bg-gold translate-x-[-101%] group-hover:translate-x-0 transition-transform duration-500 z-0" />
-                  <span className="relative z-10 group-hover:text-navy transition-colors duration-500 flex items-center gap-3">
-                    {loading ? (
-                      <>
-                        <Loader2 className="animate-spin" size={14} />
-                        Xác thực...
-                      </>
-                    ) : (
-                      "Truy cập hệ thống"
-                    )}
-                  </span>
+                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                 </button>
               </div>
-            </form>
+            </div>
 
-            <footer className="mt-12 text-center space-y-6">
-              <div className="flex items-center gap-4">
-                <div className="h-px flex-1 bg-white/5" />
-                <span className="text-[9px] text-white/20 uppercase tracking-widest">Hoặc</span>
-                <div className="h-px flex-1 bg-white/5" />
-              </div>
-              
-              <p className="text-cream/40 text-[11px] font-light">
-                Chưa có tài khoản khách hàng?{" "}
-                <Link to="/register" className="text-gold hover:text-white transition-colors underline underline-offset-4 decoration-gold/30">
-                  Đăng ký thành viên
-                </Link>
-              </p>
-              
-              <div className="pt-4 flex flex-col items-center">
-                <div className="w-8 h-px bg-gold/20 mb-4" />
-                <p className="text-[9px] text-white/20 max-w-[280px] leading-relaxed italic">
-                  Liên hệ Quản trị viên để được cấp quyền truy cập nội bộ hoặc khôi phục mật khẩu.
-                </p>
-              </div>
-            </footer>
-          </div>
+            <button type="submit" disabled={loading} className="btn-primary w-full py-3 text-sm mt-2">
+              {loading ? (
+                <>
+                  <Loader2 className="animate-spin" size={16} />
+                  Đang đăng nhập...
+                </>
+              ) : (
+                "Đăng nhập"
+              )}
+            </button>
+          </form>
+
+          <p className="text-center text-sm text-slate-600 pt-4 border-t border-slate-100">
+            Bạn là khách hàng mới?{" "}
+            <Link to="/register" className="font-semibold text-navy hover:text-gold underline underline-offset-4">
+              Đăng ký tài khoản đặt phòng
+            </Link>
+          </p>
         </div>
-        
-        {/* Footnote */}
-        <p className="mt-8 text-center text-[10px] text-white/30 uppercase tracking-[0.4em] font-light">
-          Heritage Boutique & Spa © {new Date().getFullYear()}
-        </p>
-      </main>
+      </div>
     </div>
   );
 }

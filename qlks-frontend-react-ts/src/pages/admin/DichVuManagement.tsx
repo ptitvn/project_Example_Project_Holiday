@@ -1,31 +1,27 @@
 import { useEffect, useState, type FormEvent } from "react";
 import DashboardLayout from "../../components/DashboardLayout";
 import Modal from "../../components/Modal";
+import { useToast } from "../../components/Toast";
+import { formatVND } from "../../components/FolioModal";
 import { createDichVu, deleteDichVu, listDichVu, updateDichVu } from "../../api/phongApi";
 import { ApiClientError } from "../../api/client";
 import type { DichVu, DichVuRequest } from "../../types/auth";
-import { IconPlus, IconEdit, IconTrash } from "../../components/Icons";
-import { Loader2, AlertCircle, Sparkles, HandPlatter } from "lucide-react";
-
-function formatTien(n: number): string {
-  return n.toLocaleString("vi-VN") + " đ";
-}
+import { AlertCircle, Edit2, HandPlatter, Loader2, Plus, Trash2 } from "lucide-react";
 
 type ModalMode = { type: "create" } | { type: "edit"; dv: DichVu } | null;
 
 export default function DichVuManagement() {
+  const { showToast } = useToast();
   const [items, setItems] = useState<DichVu[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [modal, setModal] = useState<ModalMode>(null);
 
   async function load() {
     setLoading(true);
-    setError(null);
     try {
       setItems(await listDichVu());
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Không tải được danh sách dịch vụ.");
+      showToast(err instanceof ApiClientError ? err.message : "Không tải được danh sách dịch vụ.", "error");
     } finally {
       setLoading(false);
     }
@@ -33,111 +29,93 @@ export default function DichVuManagement() {
 
   useEffect(() => {
     load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   async function handleDelete(dv: DichVu) {
     if (!confirm(`Xoá dịch vụ "${dv.tenDichVu}"?`)) return;
     try {
       await deleteDichVu(dv.maDV);
+      showToast(`Đã xoá dịch vụ "${dv.tenDichVu}".`);
       await load();
     } catch (err) {
-      alert(err instanceof ApiClientError ? err.message : "Không thể xoá dịch vụ này.");
+      showToast(err instanceof ApiClientError ? err.message : "Không thể xoá dịch vụ đã được sử dụng.", "error");
     }
   }
 
   return (
-    <DashboardLayout title="Quản lý Dịch vụ">
-      <div className="space-y-10 pb-24">
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-6 animate-in fade-in slide-in-from-left-4 duration-700">
-          <div className="max-w-2xl">
-            <div className="flex items-center gap-2 text-gold mb-2">
-              <Sparkles size={16} />
-              <span className="text-[10px] font-bold uppercase tracking-[0.3em]">Royal Service Catalog</span>
-            </div>
-            <h3 className="text-4xl font-serif text-navy mb-2">Dịch vụ đi kèm</h3>
-            <p className="text-gray-500 font-light leading-relaxed">
-              Ăn uống, giặt ủi, đưa đón... — danh mục dịch vụ cộng thêm vào hoá đơn lưu trú của khách.
+    <DashboardLayout
+      title="Danh mục Dịch vụ đi kèm"
+      subtitle="Các dịch vụ ăn uống, giặt ủi, Spa, đưa đón để Lễ tân cộng vào hoá đơn phòng"
+    >
+      <div className="space-y-6">
+        <div className="card-surface p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h2 className="text-base font-bold text-navy">Tổng cộng {items.length} dịch vụ đang phục vụ</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Lễ tân có thể chọn nhanh các dịch vụ này ngay tại màn hình Check-in/Check-out của từng phòng.
             </p>
           </div>
-          <button
-            className="px-8 py-3.5 bg-navy text-white font-bold text-[10px] uppercase tracking-widest rounded-sm hover:bg-gold hover:text-navy transition-all flex items-center gap-3 shadow-2xl shadow-navy/20 active:scale-95"
-            onClick={() => setModal({ type: "create" })}
-          >
-            <IconPlus size={18} />
-            Thêm dịch vụ mới
+          <button onClick={() => setModal({ type: "create" })} className="btn-primary shrink-0">
+            <Plus size={16} /> Thêm dịch vụ mới
           </button>
         </div>
 
-        {error && (
-          <div className="p-4 bg-danger/10 border border-danger/20 rounded-sm text-danger text-sm flex items-center gap-3 animate-in fade-in">
-            <AlertCircle size={18} /> {error}
+        {loading ? (
+          <div className="py-20 flex justify-center text-slate-400">
+            <Loader2 className="animate-spin" size={28} />
           </div>
-        )}
-
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-          {loading ? (
-            <div className="col-span-full py-32 text-center text-gray-300 font-serif italic text-xl tracking-widest uppercase animate-pulse">
-              Đang tải danh mục...
-            </div>
-          ) : items.length === 0 ? (
-            <div className="col-span-full py-40 text-center text-gray-400 font-light italic text-lg">
-              Chưa có dịch vụ nào. Bấm "Thêm dịch vụ mới" để bắt đầu.
-            </div>
-          ) : (
-            items.map((dv) => (
-              <div
-                key={dv.maDV}
-                className="bg-white rounded-sm border border-gray-100 shadow-sm overflow-hidden group hover:shadow-2xl transition-all duration-700 border-b-4 border-b-gold/30 flex flex-col h-full animate-in fade-in zoom-in-95 duration-500"
-              >
-                <div className="p-10 space-y-6 flex-1">
-                  <div className="flex items-start justify-between gap-4">
-                    <div className="w-14 h-14 rounded-full bg-gold/5 border border-gold/10 flex items-center justify-center group-hover:bg-navy group-hover:border-navy transition-all duration-700">
-                      <HandPlatter size={22} className="text-gold" />
+        ) : items.length === 0 ? (
+          <div className="card-surface py-16 text-center text-slate-400 text-sm">
+            Chưa có dịch vụ nào. Bấm "Thêm dịch vụ mới" để khởi tạo.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+            {items.map((dv) => (
+              <div key={dv.maDV} className="card-surface p-5 flex flex-col justify-between gap-4">
+                <div className="space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-gold/15 text-gold-hover flex items-center justify-center shrink-0">
+                      <HandPlatter size={20} />
                     </div>
-                    <div className="flex gap-1.5 opacity-0 group-hover:opacity-100 transition-all duration-500 translate-y-2 group-hover:translate-y-0">
-                      <button
-                        onClick={() => setModal({ type: "edit", dv })}
-                        className="p-2.5 text-navy bg-gray-50 hover:bg-gold hover:text-navy rounded-sm transition-all shadow-sm"
-                      >
-                        <IconEdit size={14} />
-                      </button>
-                      <button
-                        onClick={() => handleDelete(dv)}
-                        className="p-2.5 text-danger bg-danger/5 hover:bg-danger hover:text-white rounded-sm transition-all shadow-sm"
-                      >
-                        <IconTrash size={14} />
-                      </button>
-                    </div>
+                    <span className="text-lg font-bold text-emerald-700">{formatVND(dv.donGia)}</span>
                   </div>
-
-                  <h5 className="text-2xl font-serif text-navy group-hover:text-gold transition-colors duration-500">
-                    {dv.tenDichVu}
-                  </h5>
-
-                  <div className="py-4 border-y border-gray-50">
-                    <span className="text-[9px] font-bold text-gray-300 uppercase tracking-widest block mb-1">Đơn giá</span>
-                    <p className="text-2xl font-bold text-navy font-serif tracking-tight">{formatTien(dv.donGia)}</p>
+                  <div>
+                    <h3 className="text-base font-bold text-navy">{dv.tenDichVu}</h3>
+                    <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                      {dv.moTa || "Chưa có mô tả chi tiết."}
+                    </p>
                   </div>
+                </div>
 
-                  <p className="text-sm text-gray-500 font-light leading-relaxed italic line-clamp-3">
-                    {dv.moTa || "Chưa có mô tả chi tiết cho dịch vụ này."}
-                  </p>
+                <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                  <button
+                    onClick={() => setModal({ type: "edit", dv })}
+                    className="btn-secondary py-1.5 px-3 text-xs"
+                  >
+                    <Edit2 size={13} /> Chỉnh sửa
+                  </button>
+                  <button
+                    onClick={() => handleDelete(dv)}
+                    className="px-2.5 py-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 text-xs font-semibold"
+                  >
+                    <Trash2 size={13} />
+                  </button>
                 </div>
               </div>
-            ))
-          )}
-        </div>
+            ))}
+          </div>
+        )}
       </div>
 
-      {modal?.type === "create" && (
-        <DichVuFormModal title="Thêm dịch vụ mới" onClose={() => setModal(null)} onSaved={load} />
-      )}
-      {modal?.type === "edit" && (
+      {modal && (
         <DichVuFormModal
-          title={`Chi tiết dịch vụ: ${modal.dv.tenDichVu}`}
-          initial={modal.dv}
+          initial={modal.type === "edit" ? modal.dv : undefined}
           onClose={() => setModal(null)}
-          onSaved={load}
+          onSaved={() => {
+            setModal(null);
+            load();
+          }}
         />
       )}
     </DashboardLayout>
@@ -145,19 +123,18 @@ export default function DichVuManagement() {
 }
 
 function DichVuFormModal({
-  title,
   initial,
   onClose,
   onSaved,
 }: {
-  title: string;
   initial?: DichVu;
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const { showToast } = useToast();
   const [form, setForm] = useState<DichVuRequest>({
     tenDichVu: initial?.tenDichVu ?? "",
-    donGia: initial?.donGia ?? 0,
+    donGia: initial?.donGia ?? 50000,
     moTa: initial?.moTa ?? "",
   });
   const [error, setError] = useState<string | null>(null);
@@ -168,10 +145,14 @@ function DichVuFormModal({
     setError(null);
     setSaving(true);
     try {
-      if (initial) await updateDichVu(initial.maDV, form);
-      else await createDichVu(form);
+      if (initial) {
+        await updateDichVu(initial.maDV, form);
+        showToast("Đã cập nhật dịch vụ!");
+      } else {
+        await createDichVu(form);
+        showToast("Đã thêm dịch vụ mới!");
+      }
       onSaved();
-      onClose();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Lưu thất bại.");
     } finally {
@@ -180,51 +161,52 @@ function DichVuFormModal({
   }
 
   return (
-    <Modal title={title} onClose={onClose}>
-      <form onSubmit={handleSubmit} className="space-y-8 pt-6">
+    <Modal title={initial ? `Sửa dịch vụ: ${initial.tenDichVu}` : "Thêm dịch vụ mới"} onClose={onClose}>
+      <form onSubmit={handleSubmit} className="space-y-4">
         {error && (
-          <div className="p-4 bg-danger/10 border border-danger/20 rounded-sm text-danger text-xs italic flex items-center gap-3">
-            <AlertCircle size={14} /> {error}
+          <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-700 text-xs flex items-center gap-2">
+            <AlertCircle size={15} /> {error}
           </div>
         )}
-        <div className="space-y-2">
-          <label className="text-[10px] font-bold text-navy uppercase tracking-widest ml-1">Tên dịch vụ</label>
+        <div className="space-y-1.5">
+          <label className="block text-xs font-semibold text-slate-700">Tên dịch vụ *</label>
           <input
-            className="w-full bg-gray-50 border border-gray-100 p-3 rounded-sm text-sm focus:outline-none focus:border-gold font-serif text-lg"
+            className="input-field"
             placeholder="Vd: Giặt ủi nhanh"
             value={form.tenDichVu}
             onChange={(e) => setForm({ ...form, tenDichVu: e.target.value })}
             required
           />
         </div>
-        <div className="space-y-2">
-          <label className="text-[10px] font-bold text-navy uppercase tracking-widest ml-1">Đơn giá (đ)</label>
+        <div className="space-y-1.5">
+          <label className="block text-xs font-semibold text-slate-700">Đơn giá (VNĐ) *</label>
           <input
             type="number"
             min={0}
-            className="w-full bg-gray-50 border border-gray-100 p-3 rounded-sm text-sm focus:outline-none focus:border-gold font-bold"
+            className="input-field font-semibold"
             value={form.donGia}
             onChange={(e) => setForm({ ...form, donGia: Number(e.target.value) })}
             required
           />
         </div>
-        <div className="space-y-2">
-          <label className="text-[10px] font-bold text-navy uppercase tracking-widest ml-1">Mô tả (tuỳ chọn)</label>
+        <div className="space-y-1.5">
+          <label className="block text-xs font-semibold text-slate-700">Mô tả</label>
           <textarea
-            className="w-full bg-gray-50 border border-gray-100 p-3 rounded-sm text-sm focus:outline-none focus:border-gold min-h-[100px] leading-relaxed italic"
-            placeholder="Mô tả ngắn về dịch vụ..."
+            className="input-field min-h-[85px]"
+            placeholder="Mô tả chi tiết dịch vụ..."
             value={form.moTa}
             onChange={(e) => setForm({ ...form, moTa: e.target.value })}
           />
         </div>
-        <button
-          className="w-full bg-navy text-white font-bold py-4 rounded-sm hover:bg-gold hover:text-navy transition-all uppercase tracking-widest text-[10px] shadow-2xl shadow-navy/20 active:scale-95 flex items-center justify-center gap-3"
-          type="submit"
-          disabled={saving}
-        >
-          {saving && <Loader2 className="animate-spin" size={14} />}
-          Lưu dịch vụ
-        </button>
+        <div className="flex justify-end gap-2.5 pt-2">
+          <button type="button" onClick={onClose} className="btn-secondary">
+            Huỷ
+          </button>
+          <button type="submit" disabled={saving} className="btn-primary">
+            {saving && <Loader2 size={15} className="animate-spin" />}
+            Lưu dịch vụ
+          </button>
+        </div>
       </form>
     </Modal>
   );

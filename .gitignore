@@ -1,0 +1,21 @@
+# Environment secrets
+.env
+.env.local
+.env.*.local
+
+# Database backups
+backups/*.sql
+backups/*.sql.gz
+
+# IDE & OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Build artifacts
+qlks-backend/build/
+qlks-backend/.gradle/
+qlks-frontend-react-ts/node_modules/
+qlks-frontend-react-ts/dist/

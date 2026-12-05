@@ -1,44 +1,71 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import DashboardLayout from "../../components/DashboardLayout";
 import Modal from "../../components/Modal";
-import { timPhongCongKhai } from "../../api/phongApi";
+import { useToast } from "../../components/Toast";
+import { formatVND } from "../../components/FolioModal";
+import { listLoaiPhongCongKhai, timPhongCongKhai } from "../../api/phongApi";
 import { datPhongOnline } from "../../api/khachHangApi";
 import { ApiClientError } from "../../api/client";
-import type { Phong, HinhThucThue } from "../../types/auth";
-import { IconSearch, IconBed } from "../../components/Icons";
-import { Loader2, AlertCircle, CheckCircle2, Sparkles, Users } from "lucide-react";
+import type { HinhThucThue, LoaiPhong, Phong } from "../../types/auth";
+import { AlertCircle, BedDouble, Calendar, Filter, Loader2, RotateCcw, Search, Users } from "lucide-react";
 
-function formatTien(n: number): string {
-  return n.toLocaleString("vi-VN") + " đ";
-}
-
-function defaultNhan(): string {
+function localDateTimeOffset(days: number, hour: number): string {
   const d = new Date();
-  d.setHours(d.getHours() + 2, 0, 0, 0);
-  return d.toISOString().slice(0, 16);
-}
-function defaultTra(): string {
-  const d = new Date();
-  d.setDate(d.getDate() + 1);
-  d.setHours(12, 0, 0, 0);
-  return d.toISOString().slice(0, 16);
+  d.setDate(d.getDate() + days);
+  d.setHours(hour, 0, 0, 0);
+  const pad = (n: number) => n.toString().padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:00`;
 }
 
 export default function TimVaDatPhongPage() {
-  const [soPhong, setSoPhong] = useState("");
+  const [searchParams] = useSearchParams();
+
+  const [loaiPhongs, setLoaiPhongs] = useState<LoaiPhong[]>([]);
+  const [maLoaiPhong, setMaLoaiPhong] = useState<string>(searchParams.get("maLoaiPhong") || "");
+  const [soNguoi, setSoNguoi] = useState<string>(searchParams.get("soNguoi") || "");
+  const [giaToiDa, setGiaToiDa] = useState<string>("");
+  const [soPhong, setSoPhong] = useState<string>("");
+  const [ngayGioNhan, setNgayGioNhan] = useState<string>(
+    searchParams.get("nhan") || localDateTimeOffset(0, Math.min(22, new Date().getHours() + 2))
+  );
+  const [ngayGioTra, setNgayGioTra] = useState<string>(
+    searchParams.get("tra") || localDateTimeOffset(1, 12)
+  );
+
   const [items, setItems] = useState<Phong[]>([]);
   const [loading, setLoading] = useState(false);
-  const [searched, setSearched] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
   const [phongDangDat, setPhongDangDat] = useState<Phong | null>(null);
 
-  async function timPhong(soPhongLoc?: string) {
+  async function runSearch(overrides?: {
+    soPhong?: string;
+    maLoaiPhong?: string;
+    soNguoi?: string;
+    giaToiDa?: string;
+    ngayGioNhan?: string;
+    ngayGioTra?: string;
+  }) {
+    const sp = overrides?.soPhong ?? soPhong;
+    const mlp = overrides?.maLoaiPhong ?? maLoaiPhong;
+    const sn = overrides?.soNguoi ?? soNguoi;
+    const gtd = overrides?.giaToiDa ?? giaToiDa;
+    const nhan = overrides?.ngayGioNhan ?? ngayGioNhan;
+    const tra = overrides?.ngayGioTra ?? ngayGioTra;
+
     setLoading(true);
     setError(null);
-    setSearched(true);
     try {
-      setItems(await timPhongCongKhai({ soPhong: soPhongLoc || undefined, trangThai: "TRONG" }));
+      const data = await timPhongCongKhai({
+        soPhong: sp.trim() || undefined,
+        trangThai: "TRONG",
+        maLoaiPhong: mlp ? Number(mlp) : undefined,
+        soNguoi: sn ? Number(sn) : undefined,
+        giaToiDa: gtd ? Number(gtd) : undefined,
+        ngayGioNhan: nhan ? (nhan.length === 16 ? `${nhan}:00` : nhan) : undefined,
+        ngayGioTra: tra ? (tra.length === 16 ? `${tra}:00` : tra) : undefined,
+      });
+      setItems(data);
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Không tìm kiếm được phòng.");
     } finally {
@@ -46,122 +73,244 @@ export default function TimVaDatPhongPage() {
     }
   }
 
-  // Vao trang la hien het phong con trong luon, khong bat nguoi dung phai bam Tim truoc.
   useEffect(() => {
-    timPhong();
+    listLoaiPhongCongKhai()
+      .then(setLoaiPhongs)
+      .catch(() => {});
+    runSearch();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function handleSearch(e: FormEvent) {
     e.preventDefault();
-    timPhong(soPhong);
+    runSearch();
+  }
+
+  function handleReset() {
+    const defNhan = localDateTimeOffset(0, Math.min(22, new Date().getHours() + 2));
+    const defTra = localDateTimeOffset(1, 12);
+    setSoPhong("");
+    setMaLoaiPhong("");
+    setSoNguoi("");
+    setGiaToiDa("");
+    setNgayGioNhan(defNhan);
+    setNgayGioTra(defTra);
+    runSearch({
+      soPhong: "",
+      maLoaiPhong: "",
+      soNguoi: "",
+      giaToiDa: "",
+      ngayGioNhan: defNhan,
+      ngayGioTra: defTra,
+    });
   }
 
   return (
     <DashboardLayout title="Tìm & Đặt phòng">
-      <div className="max-w-7xl mx-auto px-6 py-16 space-y-14">
-        <div className="text-center max-w-2xl mx-auto">
-          <div className="flex items-center justify-center gap-2 text-gold mb-4">
-            <Sparkles size={16} />
-            <span className="text-[10px] font-bold uppercase tracking-[0.3em]">Đặt phòng trực tuyến</span>
-          </div>
-          <h2 className="text-4xl md:text-5xl font-serif text-navy mb-4">Tìm phòng phù hợp với bạn</h2>
-          <p className="text-gray-500 font-light">Nhập số phòng (tuỳ chọn) để lọc, hoặc bỏ trống để xem toàn bộ phòng còn trống.</p>
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+        <div>
+          <h1 className="text-2xl font-bold text-navy">Tìm & Đặt phòng trực tuyến</h1>
+          <p className="text-sm text-slate-500 mt-0.5">
+            Hệ thống tự động kiểm tra lịch trống theo khung thời gian bạn chọn để không bị trùng đơn.
+          </p>
         </div>
 
-        <form onSubmit={handleSearch} className="max-w-xl mx-auto flex gap-3">
-          <input
-            type="text"
-            placeholder="Tìm theo số phòng (vd: 101)..."
-            value={soPhong}
-            onChange={(e) => setSoPhong(e.target.value)}
-            className="flex-1 px-5 py-4 bg-white border border-gray-100 rounded-sm text-sm focus:outline-none focus:border-gold shadow-sm"
-          />
-          <button
-            type="submit"
-            className="px-8 py-4 bg-navy text-white font-bold text-[10px] uppercase tracking-widest rounded-sm hover:bg-gold hover:text-navy transition-all flex items-center gap-2 shadow-lg"
-          >
-            <IconSearch size={16} /> Tìm
-          </button>
+        {/* Multi-criteria Search Form */}
+        <form onSubmit={handleSearch} className="card-surface p-5 space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-slate-700 flex items-center gap-1">
+                <Calendar size={13} className="text-gold-hover" /> Nhận phòng
+              </label>
+              <input
+                type="datetime-local"
+                className="input-field"
+                value={ngayGioNhan}
+                onChange={(e) => setNgayGioNhan(e.target.value)}
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-slate-700 flex items-center gap-1">
+                <Calendar size={13} className="text-gold-hover" /> Trả phòng
+              </label>
+              <input
+                type="datetime-local"
+                className="input-field"
+                value={ngayGioTra}
+                onChange={(e) => setNgayGioTra(e.target.value)}
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-slate-700">Hạng phòng</label>
+              <select
+                className="input-field"
+                value={maLoaiPhong}
+                onChange={(e) => setMaLoaiPhong(e.target.value)}
+              >
+                <option value="">Tất cả hạng phòng</option>
+                {loaiPhongs.map((lp) => (
+                  <option key={lp.maLoaiPhong} value={lp.maLoaiPhong}>
+                    {lp.tenLoaiPhong}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-slate-700">Số lượng khách</label>
+              <select
+                className="input-field"
+                value={soNguoi}
+                onChange={(e) => setSoNguoi(e.target.value)}
+              >
+                <option value="">Không giới hạn</option>
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <option key={n} value={n}>
+                    Từ {n} khách trở lên
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <div className="flex flex-wrap items-center gap-3">
+              <input
+                type="text"
+                placeholder="Số phòng (vd: 201)..."
+                value={soPhong}
+                onChange={(e) => setSoPhong(e.target.value)}
+                className="input-field w-44 py-2 text-xs"
+              />
+              <select
+                value={giaToiDa}
+                onChange={(e) => setGiaToiDa(e.target.value)}
+                className="input-field w-48 py-2 text-xs"
+              >
+                <option value="">Mọi mức giá / ngày</option>
+                <option value="600000">Dưới 600.000đ / ngày</option>
+                <option value="1000000">Dưới 1.000.000đ / ngày</option>
+                <option value="1500000">Dưới 1.500.000đ / ngày</option>
+              </select>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={handleReset} className="btn-secondary py-2 px-3 text-xs">
+                <RotateCcw size={14} /> Đặt lại
+              </button>
+              <button type="submit" className="btn-primary py-2 px-5 text-xs">
+                <Filter size={14} /> Lọc phòng trống ({items.length})
+              </button>
+            </div>
+          </div>
         </form>
 
         {error && (
-          <div className="max-w-xl mx-auto p-4 bg-danger/10 border border-danger/20 rounded-sm text-danger text-sm flex items-center gap-3">
+          <div className="p-4 bg-red-50 border border-red-200 rounded-xl text-red-700 text-sm flex items-center gap-2.5">
             <AlertCircle size={18} /> {error}
           </div>
         )}
 
         {loading ? (
-          <div className="flex flex-col items-center justify-center py-24 gap-6 text-gray-300">
-            <Loader2 className="animate-spin" size={40} strokeWidth={1} />
-            <p className="font-serif italic tracking-widest uppercase">Đang tìm phòng...</p>
+          <div className="py-20 flex flex-col items-center justify-center gap-3 text-slate-400">
+            <Loader2 className="animate-spin" size={30} />
+            <p className="text-sm">Đang kiểm tra phòng trống...</p>
+          </div>
+        ) : items.length === 0 ? (
+          <div className="card-surface py-16 text-center space-y-2">
+            <Search size={32} className="mx-auto text-slate-300" />
+            <p className="text-sm font-medium text-slate-500">
+              Không tìm thấy phòng trống phù hợp với tiêu chí lọc hiện tại.
+            </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {items.map((p) => (
               <div
                 key={p.maPhong}
-                className="bg-white rounded-sm border border-gray-100 shadow-sm hover:shadow-2xl transition-all duration-500 overflow-hidden flex flex-col border-b-4 border-b-gold/30"
+                className="card-surface p-5 flex flex-col justify-between gap-4 hover:shadow-md transition-shadow"
               >
-                <div className="p-8 space-y-5 flex-1">
-                  <div className="flex items-start justify-between">
-                    <div className="w-12 h-12 rounded-full bg-gold/5 border border-gold/10 flex items-center justify-center">
-                      <IconBed size={20} className="text-gold" />
+                <div className="space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <span className="w-10 h-10 rounded-xl bg-navy text-gold flex items-center justify-center shrink-0">
+                        <BedDouble size={20} />
+                      </span>
+                      <div>
+                        <h3 className="text-lg font-bold text-navy">Phòng {p.soPhong}</h3>
+                        <p className="text-xs font-medium text-slate-500">
+                          {p.loaiPhong.tenLoaiPhong} • Tầng {p.tang ?? "—"}
+                        </p>
+                      </div>
                     </div>
-                    <span className="text-[9px] font-bold uppercase tracking-widest px-3 py-1 rounded-full bg-success/10 text-success">
+                    <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                       Còn trống
                     </span>
                   </div>
-                  <div>
-                    <h5 className="text-2xl font-serif text-navy">Phòng {p.soPhong}</h5>
-                    <p className="text-sm text-gray-400">{p.loaiPhong.tenLoaiPhong} · Tầng {p.tang ?? "-"}</p>
+
+                  <p className="text-xs text-slate-600 leading-relaxed line-clamp-3">
+                    {p.loaiPhong.moTa || "Phòng đầy đủ tiện nghi tiêu chuẩn khách sạn."}
+                  </p>
+
+                  <div className="flex items-center gap-2 text-xs text-slate-500">
+                    <Users size={14} className="text-gold-hover" /> Sức chứa tối đa {p.loaiPhong.sucChua ?? 2} khách
                   </div>
-                  <div className="flex items-center gap-2 text-sm text-gray-500">
-                    <Users size={14} className="text-gold" /> Tối đa {p.loaiPhong.sucChua ?? "-"} khách
-                  </div>
-                  <div className="py-4 border-y border-gray-50 flex justify-between text-sm">
+
+                  <div className="grid grid-cols-2 gap-3 p-3 rounded-xl bg-slate-50 border border-slate-100">
                     <div>
-                      <span className="text-[9px] text-gray-300 uppercase tracking-widest block">Theo giờ</span>
-                      <span className="font-bold text-navy">{formatTien(p.loaiPhong.giaTheoGio)}</span>
+                      <span className="text-[11px] text-slate-400 block">Theo ngày</span>
+                      <strong className="text-sm text-navy">{formatVND(p.loaiPhong.giaTheoNgay)}</strong>
                     </div>
                     <div>
-                      <span className="text-[9px] text-gray-300 uppercase tracking-widest block">Theo ngày</span>
-                      <span className="font-bold text-navy">{formatTien(p.loaiPhong.giaTheoNgay)}</span>
+                      <span className="text-[11px] text-slate-400 block">Theo giờ</span>
+                      <strong className="text-sm text-navy">{formatVND(p.loaiPhong.giaTheoGio)}</strong>
                     </div>
                   </div>
-                  <button
-                    onClick={() => setPhongDangDat(p)}
-                    className="w-full py-3 bg-navy text-white font-bold text-[10px] uppercase tracking-widest rounded-sm hover:bg-gold hover:text-navy transition-all"
-                  >
-                    Đặt phòng này
-                  </button>
                 </div>
+
+                <button onClick={() => setPhongDangDat(p)} className="btn-primary w-full py-2.5">
+                  Đặt phòng này
+                </button>
               </div>
             ))}
-            {searched && !loading && items.length === 0 && (
-              <div className="col-span-full py-24 text-center text-gray-300 font-serif italic text-lg">
-                Không tìm thấy phòng trống phù hợp.
-              </div>
-            )}
           </div>
         )}
       </div>
 
       {phongDangDat && (
-        <DatPhongModal phong={phongDangDat} onClose={() => setPhongDangDat(null)} />
+        <DatPhongModal
+          phong={phongDangDat}
+          initialNhan={ngayGioNhan}
+          initialTra={ngayGioTra}
+          onClose={() => setPhongDangDat(null)}
+        />
       )}
     </DashboardLayout>
   );
 }
 
-function DatPhongModal({ phong, onClose }: { phong: Phong; onClose: () => void }) {
+function DatPhongModal({
+  phong,
+  initialNhan,
+  initialTra,
+  onClose,
+}: {
+  phong: Phong;
+  initialNhan: string;
+  initialTra: string;
+  onClose: () => void;
+}) {
+  const navigate = useNavigate();
+  const { showToast } = useToast();
+
   const [hinhThucThue, setHinhThucThue] = useState<HinhThucThue>("THEO_NGAY");
-  const [ngayGioNhan, setNgayGioNhan] = useState(defaultNhan());
-  const [ngayGioTra, setNgayGioTra] = useState(defaultTra());
+  const [ngayGioNhan, setNgayGioNhan] = useState(initialNhan);
+  const [ngayGioTra, setNgayGioTra] = useState(initialTra);
   const [ghiChu, setGhiChu] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [thanhCong, setThanhCong] = useState(false);
 
   const donGia = hinhThucThue === "THEO_GIO" ? phong.loaiPhong.giaTheoGio : phong.loaiPhong.giaTheoNgay;
   const soDon = (() => {
@@ -185,11 +334,13 @@ function DatPhongModal({ phong, onClose }: { phong: Phong; onClose: () => void }
       await datPhongOnline({
         maPhong: phong.maPhong,
         hinhThucThue,
-        ngayGioNhanDuKien: new Date(ngayGioNhan).toISOString(),
-        ngayGioTraDuKien: new Date(ngayGioTra).toISOString(),
-        ghiChu: ghiChu || undefined,
+        ngayGioNhanDuKien: ngayGioNhan.length === 16 ? `${ngayGioNhan}:00` : ngayGioNhan,
+        ngayGioTraDuKien: ngayGioTra.length === 16 ? `${ngayGioTra}:00` : ngayGioTra,
+        ghiChu: ghiChu.trim() || undefined,
       });
-      setThanhCong(true);
+      showToast(`Đã gửi yêu cầu đặt phòng P.${phong.soPhong}!`);
+      onClose();
+      navigate("/khach-hang/don-cua-toi");
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Đặt phòng thất bại.");
     } finally {
@@ -197,75 +348,63 @@ function DatPhongModal({ phong, onClose }: { phong: Phong; onClose: () => void }
     }
   }
 
-  if (thanhCong) {
-    return (
-      <Modal title="Đặt phòng thành công" onClose={onClose}>
-        <div className="py-10 flex flex-col items-center text-center gap-4">
-          <CheckCircle2 size={56} className="text-success" />
-          <p className="text-gray-600 font-light">
-            Đơn đặt phòng <strong>{phong.soPhong}</strong> đã được gửi, đang chờ khách sạn xác nhận.
-            Bạn có thể theo dõi trạng thái trong mục "Đơn của tôi".
-          </p>
-          <button
-            className="mt-4 px-8 py-3 bg-navy text-white font-bold text-[10px] uppercase tracking-widest rounded-sm hover:bg-gold hover:text-navy transition-all"
-            onClick={onClose}
-          >
-            Đóng
-          </button>
-        </div>
-      </Modal>
-    );
-  }
-
   return (
-    <Modal title={`Đặt phòng ${phong.soPhong}`} onClose={onClose}>
-      <form onSubmit={handleSubmit} className="space-y-6 pt-6">
+    <Modal
+      title={`Đặt Phòng ${phong.soPhong}`}
+      subtitle={`${phong.loaiPhong.tenLoaiPhong} • Tối đa ${phong.loaiPhong.sucChua ?? 2} khách`}
+      onClose={onClose}
+    >
+      <form onSubmit={handleSubmit} className="space-y-4">
         {error && (
-          <div className="p-4 bg-danger/10 border border-danger/20 rounded-sm text-danger text-xs italic flex items-center gap-3">
-            <AlertCircle size={14} /> {error}
+          <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-700 text-xs flex items-center gap-2">
+            <AlertCircle size={15} /> {error}
           </div>
         )}
 
-        <div className="space-y-2">
-          <label className="text-[10px] font-bold text-navy uppercase tracking-widest ml-1">Hình thức thuê</label>
-          <div className="flex gap-3">
-            <button
-              type="button"
-              onClick={() => setHinhThucThue("THEO_GIO")}
-              className={`flex-1 py-3 rounded-sm text-xs font-bold uppercase tracking-widest border transition-all ${
-                hinhThucThue === "THEO_GIO" ? "bg-navy text-white border-navy" : "bg-gray-50 text-gray-400 border-gray-100"
-              }`}
-            >
-              Theo giờ
-            </button>
+        <div className="space-y-1.5">
+          <label className="block text-xs font-semibold text-slate-700">Hình thức thuê</label>
+          <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
               onClick={() => setHinhThucThue("THEO_NGAY")}
-              className={`flex-1 py-3 rounded-sm text-xs font-bold uppercase tracking-widest border transition-all ${
-                hinhThucThue === "THEO_NGAY" ? "bg-navy text-white border-navy" : "bg-gray-50 text-gray-400 border-gray-100"
+              className={`py-2.5 rounded-lg text-xs font-semibold border ${
+                hinhThucThue === "THEO_NGAY"
+                  ? "bg-navy text-white border-navy"
+                  : "bg-slate-50 text-slate-600 border-slate-200"
               }`}
             >
-              Theo ngày
+              Theo ngày ({formatVND(phong.loaiPhong.giaTheoNgay)}/đêm)
+            </button>
+            <button
+              type="button"
+              onClick={() => setHinhThucThue("THEO_GIO")}
+              className={`py-2.5 rounded-lg text-xs font-semibold border ${
+                hinhThucThue === "THEO_GIO"
+                  ? "bg-navy text-white border-navy"
+                  : "bg-slate-50 text-slate-600 border-slate-200"
+              }`}
+            >
+              Theo giờ ({formatVND(phong.loaiPhong.giaTheoGio)}/giờ)
             </button>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-4">
-          <div className="space-y-2">
-            <label className="text-[10px] font-bold text-navy uppercase tracking-widest ml-1">Nhận phòng</label>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <div className="space-y-1.5">
+            <label className="block text-xs font-semibold text-slate-700">Nhận phòng</label>
             <input
               type="datetime-local"
-              className="w-full bg-gray-50 border border-gray-100 p-3 rounded-sm text-sm focus:outline-none focus:border-gold"
+              className="input-field"
               value={ngayGioNhan}
               onChange={(e) => setNgayGioNhan(e.target.value)}
               required
             />
           </div>
-          <div className="space-y-2">
-            <label className="text-[10px] font-bold text-navy uppercase tracking-widest ml-1">Trả phòng</label>
+          <div className="space-y-1.5">
+            <label className="block text-xs font-semibold text-slate-700">Trả phòng</label>
             <input
               type="datetime-local"
-              className="w-full bg-gray-50 border border-gray-100 p-3 rounded-sm text-sm focus:outline-none focus:border-gold"
+              className="input-field"
               value={ngayGioTra}
               onChange={(e) => setNgayGioTra(e.target.value)}
               required
@@ -273,29 +412,35 @@ function DatPhongModal({ phong, onClose }: { phong: Phong; onClose: () => void }
           </div>
         </div>
 
-        <div className="space-y-2">
-          <label className="text-[10px] font-bold text-navy uppercase tracking-widest ml-1">Ghi chú (tuỳ chọn)</label>
+        <div className="space-y-1.5">
+          <label className="block text-xs font-semibold text-slate-700">Yêu cầu đặc biệt (tuỳ chọn)</label>
           <textarea
-            className="w-full bg-gray-50 border border-gray-100 p-3 rounded-sm text-sm focus:outline-none focus:border-gold min-h-[70px] italic"
-            placeholder="Yêu cầu thêm..."
+            className="input-field min-h-[70px]"
+            placeholder="Ví dụ: Nhận phòng trễ, cần phòng yên tĩnh..."
             value={ghiChu}
             onChange={(e) => setGhiChu(e.target.value)}
           />
         </div>
 
-        <div className="p-5 bg-gold/5 border border-gold/20 rounded-sm flex items-center justify-between">
-          <span className="text-[10px] font-bold text-navy uppercase tracking-widest">Tạm tính</span>
-          <span className="text-xl font-bold text-navy font-serif">{formatTien(tamTinh)}</span>
+        <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
+          <div>
+            <span className="text-xs text-slate-500 block">
+              Tạm tính ({soDon} {hinhThucThue === "THEO_GIO" ? "giờ" : "đêm"})
+            </span>
+            <span className="text-[11px] text-slate-400">Thanh toán tại khách sạn khi trả phòng</span>
+          </div>
+          <strong className="text-xl text-emerald-700">{formatVND(tamTinh)}</strong>
         </div>
 
-        <button
-          className="w-full bg-navy text-white font-bold py-4 rounded-sm hover:bg-gold hover:text-navy transition-all uppercase tracking-widest text-[10px] shadow-2xl shadow-navy/20 active:scale-95 flex items-center justify-center gap-3"
-          type="submit"
-          disabled={saving}
-        >
-          {saving && <Loader2 className="animate-spin" size={14} />}
-          Xác nhận đặt phòng
-        </button>
+        <div className="flex justify-end gap-2.5 pt-1">
+          <button type="button" onClick={onClose} className="btn-secondary">
+            Huỷ
+          </button>
+          <button className="btn-primary px-6" type="submit" disabled={saving}>
+            {saving && <Loader2 className="animate-spin" size={15} />}
+            Gửi yêu cầu đặt phòng
+          </button>
+        </div>
       </form>
     </Modal>
   );

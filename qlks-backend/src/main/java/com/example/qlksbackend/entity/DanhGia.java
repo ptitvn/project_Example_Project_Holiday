@@ -37,4 +37,11 @@ public class DanhGia {
     @Column(name = "ngay_danh_gia", nullable = false)
     @Builder.Default
     private LocalDateTime ngayDanhGia = LocalDateTime.now();
+
+    /** Phan hoi chinh thuc tu ban quan ly khach san. */
+    @Column(name = "phan_hoi", length = 1000)
+    private String phanHoi;
+
+    @Column(name = "ngay_phan_hoi")
+    private LocalDateTime ngayPhanHoi;
 }

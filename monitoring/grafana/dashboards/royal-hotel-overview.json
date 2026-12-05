@@ -1,0 +1,107 @@
+{
+  "uid": "royal-hotel-overview",
+  "title": "Royal Hotel PMS — DevOps & Operations Monitor",
+  "tags": ["royal-hotel", "devops", "spring-boot"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "15s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Backend API Status",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+      "targets": [{ "expr": "qlks_up", "refId": "A" }],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            { "type": "value", "options": { "1": { "text": "ONLINE", "color": "green" }, "0": { "text": "DOWN", "color": "red" } } }
+          ]
+        }
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "MySQL Database",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+      "targets": [{ "expr": "qlks_database_up", "refId": "A" }],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            { "type": "value", "options": { "1": { "text": "CONNECTED", "color": "green" }, "0": { "text": "ERROR", "color": "red" } } }
+          ]
+        }
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Phòng đang có khách",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+      "targets": [{ "expr": "qlks_rooms_occupied", "refId": "A" }],
+      "fieldConfig": { "defaults": { "color": { "mode": "fixed", "fixedColor": "orange" } } }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Đơn Online chờ duyệt",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+      "targets": [{ "expr": "qlks_bookings_pending", "refId": "A" }],
+      "fieldConfig": { "defaults": { "color": { "mode": "fixed", "fixedColor": "blue" } } }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "JVM Heap Memory Used (MB)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+      "targets": [
+        { "expr": "qlks_jvm_memory_used_bytes / 1048576", "legendFormat": "Heap Used (MB)", "refId": "A" },
+        { "expr": "qlks_jvm_memory_max_bytes / 1048576", "legendFormat": "Heap Max (MB)", "refId": "B" }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Trạng thái Buồng phòng theo thời gian",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+      "targets": [
+        { "expr": "qlks_rooms_available", "legendFormat": "Trống", "refId": "A" },
+        { "expr": "qlks_rooms_reserved", "legendFormat": "Đã đặt", "refId": "B" },
+        { "expr": "qlks_rooms_occupied", "legendFormat": "Đang ở", "refId": "C" },
+        { "expr": "qlks_rooms_cleaning", "legendFormat": "Đang dọn", "refId": "D" }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "Tổng Hoá đơn đã thanh toán",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 4, "w": 8, "x": 0, "y": 12 },
+      "targets": [{ "expr": "qlks_invoices_total", "refId": "A" }]
+    },
+    {
+      "id": 8,
+      "type": "stat",
+      "title": "JVM Live Threads",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 4, "w": 8, "x": 8, "y": 12 },
+      "targets": [{ "expr": "qlks_jvm_threads_live", "refId": "A" }]
+    },
+    {
+      "id": 9,
+      "type": "stat",
+      "title": "Backend Uptime (seconds)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 4, "w": 8, "x": 16, "y": 12 },
+      "targets": [{ "expr": "qlks_uptime_seconds", "refId": "A" }]
+    }
+  ]
+}

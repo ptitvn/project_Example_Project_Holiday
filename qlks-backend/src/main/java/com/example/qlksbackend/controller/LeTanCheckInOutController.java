@@ -1,6 +1,7 @@
 package com.example.qlksbackend.controller;
 
 import com.example.qlksbackend.dto.ApiResponse;
+import com.example.qlksbackend.dto.DatPhongDichVuItemResponse;
 import com.example.qlksbackend.dto.DatPhongResponse;
 import com.example.qlksbackend.dto.HoaDonResponse;
 import com.example.qlksbackend.dto.ThemDichVuRequest;
@@ -11,6 +12,8 @@ import com.example.qlksbackend.service.HoaDonService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
 
 /**
  * Check-in / Check-out / Hoa don - chi Le tan/Admin (SecurityConfig: /api/le-tan/** hasAnyRole).
@@ -32,6 +35,17 @@ public class LeTanCheckInOutController {
     public ApiResponse<Void> themDichVu(@PathVariable Long maDatPhong, @Valid @RequestBody ThemDichVuRequest req) {
         hoaDonService.themDichVu(maDatPhong, req);
         return ApiResponse.ok("Da ghi nhan dich vu su dung.", "MSG01", null);
+    }
+
+    @GetMapping("/{maDatPhong}/dich-vu")
+    public ApiResponse<List<DatPhongDichVuItemResponse>> danhSachDichVuDaDung(@PathVariable Long maDatPhong) {
+        return ApiResponse.ok(hoaDonService.danhSachDichVuDaDung(maDatPhong));
+    }
+
+    @DeleteMapping("/{maDatPhong}/dich-vu/{maDPDV}")
+    public ApiResponse<Void> xoaDichVuDaDung(@PathVariable Long maDatPhong, @PathVariable Long maDPDV) {
+        hoaDonService.xoaDichVuDaDung(maDatPhong, maDPDV);
+        return ApiResponse.ok("Da xoa dich vu khoi phong.", "MSG01", null);
     }
 
     @PutMapping("/{maDatPhong}/check-out")
@@ -56,5 +70,10 @@ public class LeTanCheckInOutController {
     @GetMapping("/{maDatPhong}/hoa-don")
     public ApiResponse<HoaDonResponse> xemHoaDon(@PathVariable Long maDatPhong) {
         return ApiResponse.ok(hoaDonService.layHoaDonTheoDatPhong(maDatPhong));
+    }
+
+    @GetMapping("/{maDatPhong}/hoa-don-chi-tiet")
+    public ApiResponse<HoaDonChiTietResponse> xemHoaDonChiTiet(@PathVariable Long maDatPhong) {
+        return ApiResponse.ok(hoaDonService.layHoaDonChiTietTheoDatPhong(maDatPhong));
     }
 }

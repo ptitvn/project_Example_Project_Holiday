@@ -1,0 +1,163 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: royal-hotel
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: qlks-secrets
+  namespace: royal-hotel
+type: Opaque
+stringData:
+  MYSQL_ROOT_PASSWORD: "qlks_root_secret_2026"
+  MYSQL_DATABASE: "qlks"
+  MYSQL_USER: "qlks_app"
+  MYSQL_PASSWORD: "qlks_app_secret_2026"
+  QLKS_JWT_SECRET: "royal-hotel-super-secret-jwt-key-change-me-in-production-64chars"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: qlks-mysql
+  namespace: royal-hotel
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: qlks-mysql
+  template:
+    metadata:
+      labels:
+        app: qlks-mysql
+    spec:
+      containers:
+        - name: mysql
+          image: mysql:8.4
+          ports:
+            - containerPort: 3306
+          envFrom:
+            - secretRef:
+                name: qlks-secrets
+          volumeMounts:
+            - name: mysql-storage
+              mountPath: /var/lib/mysql
+      volumes:
+        - name: mysql-storage
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql
+  namespace: royal-hotel
+spec:
+  selector:
+    app: qlks-mysql
+  ports:
+    - port: 3306
+      targetPort: 3306
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: qlks-backend
+  namespace: royal-hotel
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: qlks-backend
+  template:
+    metadata:
+      labels:
+        app: qlks-backend
+    spec:
+      containers:
+        - name: backend
+          image: ghcr.io/ptitvn/qlks-backend:latest
+          ports:
+            - containerPort: 8080
+          env:
+            - name: SPRING_DATASOURCE_URL
+              value: "jdbc:mysql://mysql:3306/qlks?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Ho_Chi_Minh&createDatabaseIfNotExist=true"
+            - name: SPRING_DATASOURCE_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: qlks-secrets
+                  key: MYSQL_USER
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: qlks-secrets
+                  key: MYSQL_PASSWORD
+            - name: QLKS_JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: qlks-secrets
+                  key: QLKS_JWT_SECRET
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 8080
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 8080
+            initialDelaySeconds: 45
+            periodSeconds: 20
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  namespace: royal-hotel
+spec:
+  selector:
+    app: qlks-backend
+  ports:
+    - port: 8080
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: qlks-frontend
+  namespace: royal-hotel
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: qlks-frontend
+  template:
+    metadata:
+      labels:
+        app: qlks-frontend
+    spec:
+      containers:
+        - name: frontend
+          image: ghcr.io/ptitvn/qlks-frontend:latest
+          ports:
+            - containerPort: 80
+          readinessProbe:
+            httpGet:
+              path: /nginx-health
+              port: 80
+            initialDelaySeconds: 5
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  namespace: royal-hotel
+spec:
+  type: NodePort
+  selector:
+    app: qlks-frontend
+  ports:
+    - port: 80
+      targetPort: 80
+      nodePort: 30080

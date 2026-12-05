@@ -3,6 +3,8 @@ package com.example.qlksbackend.controller;
 import com.example.qlksbackend.dto.ApiResponse;
 import com.example.qlksbackend.dto.DatPhongResponse;
 import com.example.qlksbackend.dto.DatPhongTaiQuayRequest;
+import com.example.qlksbackend.dto.DoiPhongRequest;
+import com.example.qlksbackend.dto.GiaHanLuuTruRequest;
 import com.example.qlksbackend.service.DatPhongService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -56,5 +58,21 @@ public class DatPhongController {
     public ApiResponse<Void> huy(@PathVariable Long maDatPhong) {
         datPhongService.huyDonBoiLeTan(maDatPhong);
         return ApiResponse.ok("Da huy don dat phong.", "MSG01", null);
+    }
+
+    /** Doi phong (Room Move / Upgrade) cho khach dang luu tru hoac sap nhan phong. */
+    @PutMapping("/{maDatPhong}/doi-phong")
+    public ApiResponse<DatPhongResponse> doiPhong(@PathVariable Long maDatPhong,
+                                                  @Valid @RequestBody DoiPhongRequest req) {
+        DatPhongResponse res = datPhongService.doiPhong(maDatPhong, req);
+        return ApiResponse.ok("Doi phong thanh cong!", "MSG01", res);
+    }
+
+    /** Gia han luu tru / cap nhat ngay gio tra phong du kien. */
+    @PutMapping("/{maDatPhong}/gia-han")
+    public ApiResponse<DatPhongResponse> giaHan(@PathVariable Long maDatPhong,
+                                                @Valid @RequestBody GiaHanLuuTruRequest req) {
+        DatPhongResponse res = datPhongService.giaHanLuuTru(maDatPhong, req);
+        return ApiResponse.ok("Gia han thoi gian luu tru thanh cong!", "MSG01", res);
     }
 }

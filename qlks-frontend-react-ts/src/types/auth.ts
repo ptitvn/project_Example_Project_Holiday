@@ -36,7 +36,7 @@ export interface Session {
   username: string;
 }
 
-/* ================= QL16 - Quan ly Nhan vien (Ngay 2-3) ================= */
+/* ================= QL16 - Quản lý Nhân viên ================= */
 
 export interface NhanVien {
   maNV: number;
@@ -63,14 +63,14 @@ export interface UpdateNhanVienRequest {
   chucVu: string;
 }
 
-/* ================= Doi mat khau (Ngay 2-3) ================= */
+/* ================= Đổi mật khẩu ================= */
 
 export interface ChangePasswordRequest {
   matKhauCu: string;
   matKhauMoi: string;
 }
 
-/* ================= QL12/13 - Loai phong & Phong (Ngay 3-4) ================= */
+/* ================= QL12/13 - Loại phòng & Phòng ================= */
 export type TrangThaiPhong = "TRONG" | "DA_DAT" | "DANG_O" | "DANG_DON";
 
 export interface LoaiPhong {
@@ -104,7 +104,17 @@ export interface PhongRequest {
   maLoaiPhong: number;
 }
 
-/* ================= QL14 - Dich vu (Ngay 4) ================= */
+export interface TimPhongFilters {
+  soPhong?: string;
+  trangThai?: TrangThaiPhong;
+  maLoaiPhong?: number;
+  soNguoi?: number;
+  giaToiDa?: number;
+  ngayGioNhan?: string;
+  ngayGioTra?: string;
+}
+
+/* ================= QL14 - Dịch vụ ================= */
 
 export interface DichVu {
   maDV: number;
@@ -119,7 +129,16 @@ export interface DichVuRequest {
   moTa: string;
 }
 
-/* ================= QL - Dat phong (Ngay 5-6) ================= */
+export interface DatPhongDichVuItem {
+  maDPDV: number;
+  maDV: number;
+  tenDichVu: string;
+  soLuong: number;
+  donGia: number;
+  thanhTien: number;
+}
+
+/* ================= QL - Đặt phòng & Nghiệp vụ nâng cao ================= */
 
 export type TrangThaiDatPhong = "CHO_XAC_NHAN" | "DA_XAC_NHAN" | "DA_CHECKIN" | "DA_CHECKOUT" | "DA_HUY";
 export type HinhThucThue = "THEO_GIO" | "THEO_NGAY";
@@ -130,7 +149,7 @@ export interface DatPhongResponse {
   tenKhach: string;
   soDienThoaiKhach: string;
   hinhThucThue: HinhThucThue;
-  ngayGioNhanDuKien: string; // ISO datetime
+  ngayGioNhanDuKien: string;
   ngayGioTraDuKien: string;
   trangThai: TrangThaiDatPhong;
   ghiChu: string | null;
@@ -141,7 +160,7 @@ export interface DatPhongResponse {
 export interface DatPhongOnlineRequest {
   maPhong: number;
   hinhThucThue: HinhThucThue;
-  ngayGioNhanDuKien: string; // ISO datetime, vd "2026-07-20T14:00:00"
+  ngayGioNhanDuKien: string;
   ngayGioTraDuKien: string;
   ghiChu?: string;
 }
@@ -154,9 +173,20 @@ export interface DatPhongTaiQuayRequest {
   hoTenKhach: string;
   soDienThoaiKhach: string;
   ghiChu?: string;
+  checkInNgay?: boolean;
 }
 
-/* ================= QL - Hoa don & Doanh thu (Ngay 7) ================= */
+export interface DoiPhongRequest {
+  maPhongMoi: number;
+  lyDo?: string;
+}
+
+export interface GiaHanLuuTruRequest {
+  ngayGioTraMoi: string;
+  ghiChuThem?: string;
+}
+
+/* ================= QL - Hoá đơn & Doanh thu ================= */
 
 export interface ChiTietHoaDon {
   maCTHD: number;
@@ -164,6 +194,13 @@ export interface ChiTietHoaDon {
   soLuong: number;
   donGia: number;
   thanhTien: number;
+}
+
+export interface CheckOutSummary {
+  tienPhong: number;
+  tienDichVu: number;
+  thue: number;
+  tongTien: number;
 }
 
 export interface HoaDon {
@@ -200,7 +237,7 @@ export interface RevenueGrowth {
   phanTramTangTruong: number;
 }
 
-/* ================= Ho so ca nhan (Profile) ================= */
+/* ================= Hồ sơ cá nhân (Profile) ================= */
 
 export interface UserProfile {
   hoTen: string;
@@ -217,7 +254,7 @@ export interface UpdateProfileRequest {
   soDienThoai: string;
 }
 
-/* ================= QL - Danh gia (Ngay 7) ================= */
+/* ================= QL - Đánh giá & Phản hồi ================= */
 
 export interface DanhGiaRequest {
   maDatPhong: number;
@@ -234,7 +271,27 @@ export interface DanhGia {
   ngayTao: string;
 }
 
-/* ================= LT - Ghi chu ban giao ca truc ================= */
+export interface DanhGiaChiTiet {
+  maDG: number;
+  maDatPhong: number;
+  soPhong: string;
+  tenLoaiPhong: string;
+  tenKhach: string;
+  soSao: number;
+  nhanXet: string | null;
+  ngayDanhGia: string;
+  phanHoi: string | null;
+  ngayPhanHoi: string | null;
+}
+
+export interface TongQuanDanhGia {
+  diemTrungBinh: number;
+  tongSoDanhGia: number;
+  phanBoSao: Record<string, number>;
+  danhSach: DanhGiaChiTiet[];
+}
+
+/* ================= LT - Ghi chú bàn giao ca trực ================= */
 
 export interface GhiChuCaTruc {
   maGhiChu: number;
@@ -242,19 +299,85 @@ export interface GhiChuCaTruc {
   tenNguoiTao: string;
   ngayTao: string;
 }
-/* ================= QL - Danh gia (Ngay 7) ================= */
 
-export interface DanhGiaRequest {
-  maDatPhong: number;
-  soSao: number;
-  noiDung: string;
+/* ================= KM - Mã khuyến mãi / Voucher ================= */
+
+export type LoaiGiamGia = "PHAN_TRAM" | "SO_TIEN";
+
+export interface KhuyenMai {
+  maKM: number;
+  maCode: string;
+  tenChuongTrinh: string;
+  loaiGiam: LoaiGiamGia;
+  giaTri: number;
+  giamToiDa: number | null;
+  donToiThieu: number;
+  ngayBatDau: string;
+  ngayKetThuc: string;
+  kichHoat: boolean;
+  conHieuLuc: boolean;
+  moTa: string | null;
 }
 
-export interface DanhGia {
-  maDanhGia: number;
-  maDatPhong: number;
-  tenKhach: string;
-  soSao: number;
-  noiDung: string;
-  ngayTao: string;
+export interface KhuyenMaiRequest {
+  maCode: string;
+  tenChuongTrinh: string;
+  loaiGiam: LoaiGiamGia;
+  giaTri: number;
+  giamToiDa: number | null;
+  donToiThieu: number;
+  ngayBatDau: string;
+  ngayKetThuc: string;
+  kichHoat: boolean;
+  moTa: string;
+}
+
+export interface ApDungKhuyenMaiResponse {
+  maCode: string;
+  tenChuongTrinh: string;
+  soTienGiam: number;
+  tongSauGiam: number;
+}
+
+/* ================= CRM - Danh bạ Khách hàng ================= */
+
+export interface KhachHangCrm {
+  idKey: string;
+  maKH: number | null;
+  loaiKhach: "THANH_VIEN" | "VANG_LAI";
+  hoTen: string;
+  soDienThoai: string;
+  email: string | null;
+  cmndCccd: string | null;
+  soLanLuuTru: number;
+  tongChiTieu: number;
+  hangThanhVien: "KIM_CUONG" | "VANG" | "THAN_THIET" | "MOI";
+  lanLuuTruGanNhat: string | null;
+}
+
+/* ================= Tổng quan Vận hành Thời gian thực ================= */
+
+export interface HoatDongGanDayItem {
+  loai: "DAT_PHONG" | "CHECK_IN" | "CHECK_OUT" | "DANH_GIA";
+  tieuDe: string;
+  moTa: string;
+  thoiGian: string;
+}
+
+export interface TongQuanVanHanh {
+  tongSoPhong: number;
+  phongTrong: number;
+  phongDaDat: number;
+  phongDangO: number;
+  phongDangDon: number;
+  congSuatPhanTram: number;
+  donChoXacNhan: number;
+  khachSapDen24h: number;
+  khachDangLuuTru: number;
+  khachSapTraHomNay: number;
+  doanhThuHomNay: number;
+  doanhThuThangNay: number;
+  diemDanhGiaTrungBinh: number;
+  tongSoDanhGia: number;
+  hoatDongGanDay: HoatDongGanDayItem[];
 }

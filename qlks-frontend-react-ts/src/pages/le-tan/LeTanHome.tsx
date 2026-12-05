@@ -1,361 +1,379 @@
 import { useEffect, useMemo, useState } from "react";
-import DashboardLayout from "../../components/DashboardLayout";
-import RealTimeClock from "../../components/RealTimeClock";
 import { Link } from "react-router-dom";
-import { listAllDatPhong, listGhiChuCaTruc, themGhiChuCaTruc } from "../../api/leTanApi";
-import type { DatPhongResponse, GhiChuCaTruc } from "../../types/auth";
-import { 
-  Bed, 
-  PlusCircle, 
-  CheckCircle2, 
-  Bell, 
-  Users, 
-  Key, 
+import DashboardLayout from "../../components/DashboardLayout";
+import { useToast } from "../../components/Toast";
+import {
+  getTongQuanVanHanh,
+  listAllDatPhong,
+  listGhiChuCaTruc,
+  themGhiChuCaTruc,
+} from "../../api/leTanApi";
+import type { DatPhongResponse, GhiChuCaTruc, TongQuanVanHanh } from "../../types/auth";
+import {
   ArrowRight,
-  Clock,
-  Sparkles,
+  BedDouble,
+  CalendarPlus,
+  ClipboardCheck,
   ClipboardList,
-  CalendarDays,
-  Loader2
+  Clock,
+  KeyRound,
+  LayoutGrid,
+  Loader2,
+  Plus,
+  Sparkles,
+  Users,
 } from "lucide-react";
 
-interface HomeCard {
-  icon: React.ReactNode;
-  title: string;
-  desc: string;
-  status: string;
-  isAvailable: boolean;
-  bg?: string;
-  textColor?: string;
-  to?: string;
-}
-
-const CARDS: HomeCard[] = [
-  {
-    icon: <Bed className="text-gold" size={28} />,
-    title: "Sơ đồ phòng (Room Matrix)",
-    desc: "Giám sát trực quan trạng thái buồng phòng, điều phối dọn dẹp và kiểm tra phòng trống tức thời theo thời gian thực.",
-    status: "Hoạt động",
-    isAvailable: true,
-    bg: "bg-navy",
-    textColor: "text-white",
-    to: "/le-tan/so-do-phong"
-  },
-  {
-    icon: <PlusCircle className="text-gold" size={24} />,
-    title: "Đặt phòng tại quầy",
-    desc: "Tiếp nhận thông tin khách vãng lai, khởi tạo đơn đặt phòng trực tiếp và quản lý cọc tiền nhanh chóng.",
-    status: "Hoạt động",
-    isAvailable: true,
-    bg: "bg-white",
-    textColor: "text-navy",
-    to: "/le-tan/dat-phong-tai-quay"
-  },
-  {
-    icon: <CheckCircle2 className="text-gold" size={24} />,
-    title: "Check-in / Check-out",
-    desc: "Thực hiện thủ tục nhận/trả phòng, tính toán chi phí dịch vụ và quyết toán hoá đơn khách hàng chính xác.",
-    status: "Hoạt động",
-    isAvailable: true,
-    bg: "bg-white",
-    textColor: "text-navy",
-    to: "/le-tan/nghiep-vu"
-  },
-];
-
 export default function LeTanHome() {
+  const { showToast } = useToast();
+  const [overview, setOverview] = useState<TongQuanVanHanh | null>(null);
   const [bookings, setBookings] = useState<DatPhongResponse[]>([]);
-  const [loadingArrivals, setLoadingArrivals] = useState(true);
+  const [loading, setLoading] = useState(true);
 
   const [notes, setNotes] = useState<GhiChuCaTruc[]>([]);
-  const [loadingNotes, setLoadingNotes] = useState(true);
-  const [showNoteForm, setShowNoteForm] = useState(false);
   const [newNoteText, setNewNoteText] = useState("");
   const [savingNote, setSavingNote] = useState(false);
 
   useEffect(() => {
-    async function loadArrivals() {
+    async function load() {
+      setLoading(true);
       try {
-        const data = await listAllDatPhong();
-        setBookings(data);
-      } catch (err) {
-        console.error(err);
+        const [ov, bks, nts] = await Promise.all([
+          getTongQuanVanHanh(),
+          listAllDatPhong(),
+          listGhiChuCaTruc(),
+        ]);
+        setOverview(ov);
+        setBookings(bks);
+        setNotes(nts);
+      } catch {
+        showToast("Không thể tải dữ liệu bàn làm việc.", "error");
       } finally {
-        setLoadingArrivals(false);
+        setLoading(false);
       }
     }
-    async function loadNotes() {
-      try {
-        const data = await listGhiChuCaTruc();
-        setNotes(data);
-      } catch (err) {
-        console.error(err);
-      } finally {
-        setLoadingNotes(false);
-      }
-    }
-    loadArrivals();
-    loadNotes();
-  }, []);
+    load();
+  }, [showToast]);
 
-  // Khach sap nhan phong: don CHUA check-in, gio nhan du kien trong vong 24h toi, gan nhat truoc.
-  const arrivals = useMemo(() => {
-    const now = new Date();
-    const in24h = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+  const upcomingArrivals = useMemo(() => {
     return bookings
-      .filter(b => b.trangThai === "CHO_XAC_NHAN" || b.trangThai === "DA_XAC_NHAN")
-      .filter(b => {
-        const t = new Date(b.ngayGioNhanDuKien);
-        return t >= now && t <= in24h;
-      })
+      .filter((b) => b.trangThai === "CHO_XAC_NHAN" || b.trangThai === "DA_XAC_NHAN")
       .sort((a, b) => new Date(a.ngayGioNhanDuKien).getTime() - new Date(b.ngayGioNhanDuKien).getTime())
-      .slice(0, 4);
+      .slice(0, 6);
   }, [bookings]);
 
-  async function handleAddNote() {
+  async function handleAddNote(e: React.FormEvent) {
+    e.preventDefault();
     if (!newNoteText.trim()) return;
     setSavingNote(true);
     try {
       const created = await themGhiChuCaTruc(newNoteText.trim());
-      setNotes(prev => [created, ...prev].slice(0, 10));
+      setNotes((prev) => [created, ...prev].slice(0, 10));
       setNewNoteText("");
-      setShowNoteForm(false);
+      showToast("Đã lưu ghi chú bàn giao ca!");
     } catch (err: any) {
-      console.error(err);
-      alert(err?.message || "Thêm ghi chú thất bại, vui lòng thử lại.");
+      showToast(err?.message || "Thêm ghi chú thất bại.", "error");
     } finally {
       setSavingNote(false);
     }
   }
-  return (
-    <DashboardLayout title="Bảng điều khiển Lễ tân">
-      <div className="space-y-12 pb-24">
-        {/* Header Section */}
-        <header className="flex flex-col lg:flex-row lg:items-end justify-between gap-10 animate-in fade-in slide-in-from-left-4 duration-700">
-          <div className="max-w-3xl">
-            <div className="flex items-center gap-2 text-gold mb-4 uppercase tracking-[0.4em] text-[10px] font-bold">
-              <Clock size={16} className="animate-pulse" />
-              <span>Front Desk Operations • Global Standard</span>
-            </div>
-            <h3 className="text-5xl font-serif text-navy leading-tight mb-4 uppercase tracking-tighter">Điều phối <br />Vận hành Tiền sảnh</h3>
-            <p className="text-gray-400 font-light text-lg italic leading-relaxed max-w-2xl">
-              "Nghệ thuật của lòng hiếu khách là khi khách hàng cảm thấy sự ấm áp trong từng cử chỉ phục vụ. Chúc bạn một ca làm việc thành công rực rỡ."
-            </p>
-          </div>
-          <div className="flex items-center gap-4">
-             <div className="px-6 py-3 bg-white border border-gray-100 rounded-sm shadow-sm flex items-center gap-4 group cursor-default">
-                <div className="w-8 h-8 rounded-full bg-gold/10 flex items-center justify-center text-gold">
-                   <Users size={16} />
-                </div>
-                <div className="flex flex-col">
-                   <span className="text-[9px] font-bold text-gray-400 uppercase tracking-widest">Đang trực ca</span>
-                   <span className="text-xs font-bold text-navy">03 Thành viên</span>
-                </div>
-             </div>
-             <div className="px-6 py-3 bg-white border border-gray-100 rounded-sm shadow-sm flex items-center gap-4">
-                <CalendarDays size={16} className="text-gold" />
-                <span className="text-[10px] font-bold text-navy uppercase tracking-widest whitespace-nowrap">
-                   <RealTimeClock includeYear={false} />
-                </span>
-             </div>
-          </div>
-        </header>
 
-        {/* Operational Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-10">
-           {CARDS.map((c) => {
-             const content = (
-               <div 
-                 className={`group relative overflow-hidden rounded-sm p-12 flex flex-col justify-between transition-all duration-700 hover:shadow-2xl hover:-translate-y-2 border border-gray-100 min-h-[420px] h-full ${c.bg} ${c.textColor} ${c.to ? "cursor-pointer" : ""}`}
-               >
-                  {/* Background Pattern for Navy Card */}
-                  {c.bg === "bg-navy" && (
-                    <div className="absolute inset-0 opacity-5 pointer-events-none diagonal-stripes transition-opacity group-hover:opacity-10 duration-1000" />
-                  )}
-                  
-                  {/* Visual Accent for White Cards */}
-                  {c.bg === "bg-white" && (
-                    <div className="absolute top-0 right-0 w-32 h-32 bg-gold/5 rounded-full -mr-16 -mt-16 transition-transform group-hover:scale-150 duration-1000" />
-                  )}
-                  
-                  <div className="relative z-10">
-                    <div className={`w-16 h-16 rounded-full flex items-center justify-center mb-10 transition-all duration-500 group-hover:scale-110 ${c.bg === "bg-navy" ? "bg-white/5 border border-white/10" : "bg-gold/5 border border-gold/10"}`}>
-                      {c.icon}
-                    </div>
-                    
-                    <h3 className={`text-3xl font-serif mb-8 leading-tight tracking-tight ${c.bg === "bg-navy" ? "text-gold" : "text-navy"}`}>
-                      {c.title}
-                    </h3>
-                    <p className={`font-light leading-relaxed text-lg italic ${c.bg === "bg-navy" ? "text-white/60" : "text-gray-500"}`}>
-                      "{c.desc}"
-                    </p>
-                  </div>
-                  
-                  <div className="relative z-10 pt-10 flex items-center justify-between border-t border-current/10">
-                    <div className="flex items-center gap-2">
-                      {!c.isAvailable && <div className="w-1.5 h-1.5 bg-warning rounded-full animate-pulse" />}
-                      <span className={`text-[9px] font-bold uppercase tracking-[0.3em] ${
-                        c.isAvailable ? "text-success" : "text-warning"
-                      }`}>
-                        {c.status}
-                      </span>
-                    </div>
-                    
-                    <div className={`w-14 h-14 rounded-full flex items-center justify-center transition-all duration-700 ${
-                      c.bg === "bg-navy" 
-                        ? "bg-gold text-navy group-hover:bg-white" 
-                        : "bg-navy text-white group-hover:bg-gold group-hover:text-navy"
-                    }`}>
-                      <ArrowRight size={24} className="group-hover:translate-x-1 transition-transform" />
-                    </div>
-                  </div>
-               </div>
-             );
-             return c.to ? (
-               <Link key={c.title} to={c.to} className="no-underline block h-full">{content}</Link>
-             ) : (
-               <div key={c.title} className="h-full">{content}</div>
-             );
-           })}
+  return (
+    <DashboardLayout
+      title="Bàn làm việc Lễ tân"
+      subtitle="Điều phối buồng phòng, đón trả khách và bàn giao ca trực"
+    >
+      <div className="space-y-6">
+        {/* Quick KPI Row */}
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+          <KpiBox
+            label="Phòng trống sẵn sàng"
+            value={overview?.phongTrong ?? 0}
+            sub={`Trên tổng ${overview?.tongSoPhong ?? 0} phòng`}
+            color="text-emerald-700 bg-emerald-50 border-emerald-200"
+            to="/le-tan/so-do-phong"
+          />
+          <KpiBox
+            label="Khách đang lưu trú"
+            value={overview?.khachDangLuuTru ?? 0}
+            sub={`Công suất ${overview?.congSuatPhanTram ?? 0}%`}
+            color="text-rose-700 bg-rose-50 border-rose-200"
+            to="/le-tan/nghiep-vu"
+          />
+          <KpiBox
+            label="Đơn chờ xác nhận"
+            value={overview?.donChoXacNhan ?? 0}
+            sub="Đơn đặt trực tuyến mới"
+            color="text-amber-700 bg-amber-50 border-amber-200"
+            to="/le-tan/duyet-dat-phong"
+          />
+          <KpiBox
+            label="Sắp trả phòng hôm nay"
+            value={overview?.khachSapTraHomNay ?? 0}
+            sub="Cần chuẩn bị quyết toán"
+            color="text-blue-700 bg-blue-50 border-blue-200"
+            to="/le-tan/nghiep-vu"
+          />
+          <KpiBox
+            label="Phòng đang dọn"
+            value={overview?.phongDangDon ?? 0}
+            sub="Chờ buồng phòng hoàn tất"
+            color="text-slate-700 bg-slate-100 border-slate-200"
+            to="/le-tan/so-do-phong"
+          />
         </div>
 
-        {/* Quick Insights & Notifications */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-12">
-           <div className="bg-white rounded-sm border border-gray-100 shadow-sm p-12 relative overflow-hidden group">
-              <div className="absolute top-0 right-0 w-80 h-80 bg-gold/5 rounded-full -mr-40 -mt-40 transition-transform group-hover:scale-125 duration-1000" />
-              <div className="relative z-10">
-                <div className="flex items-center justify-between mb-12">
-                   <div className="flex flex-col gap-1">
-                      <h5 className="text-3xl font-serif text-navy">Khách sắp nhận phòng</h5>
-                      <span className="text-[9px] font-bold text-gray-400 uppercase tracking-widest">Expected Arrivals</span>
-                   </div>
-                   <span className="text-[10px] font-bold text-gold uppercase tracking-[0.2em] px-4 py-1.5 bg-gold/5 border border-gold/10 rounded-full">Trong 24h tới</span>
+        {/* Fast Action Shortcuts */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <ActionShortcut
+            to="/le-tan/so-do-phong"
+            icon={<LayoutGrid size={20} />}
+            title="Sơ đồ phòng trực quan"
+            desc="Xem phòng theo tầng, dọn phòng & thao tác 1 chạm"
+            primary
+          />
+          <ActionShortcut
+            to="/le-tan/dat-phong-tai-quay"
+            icon={<CalendarPlus size={20} />}
+            title="Đặt phòng tại quầy"
+            desc="Tạo đơn & nhận phòng ngay cho khách vãng lai"
+          />
+          <ActionShortcut
+            to="/le-tan/nghiep-vu"
+            icon={<KeyRound size={20} />}
+            title="Check-in / Check-out"
+            desc="Nhận trả phòng, thêm dịch vụ, đổi phòng & in hoá đơn"
+          />
+          <ActionShortcut
+            to="/le-tan/duyet-dat-phong"
+            icon={<ClipboardCheck size={20} />}
+            title="Duyệt đơn Online"
+            desc="Xác nhận hoặc từ chối yêu cầu đặt từ khách hàng"
+          />
+        </div>
+
+        {/* Two Columns: Upcoming Arrivals + Shift Handover Notes */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {/* Arrivals */}
+          <div className="lg:col-span-7 card-surface p-5 sm:p-6 flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between border-b border-slate-100 pb-4 mb-4">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-lg bg-navy/8 text-navy flex items-center justify-center">
+                    <Users size={18} />
+                  </div>
+                  <div>
+                    <h2 className="text-base font-bold text-navy">Đơn chờ nhận phòng & Duyệt</h2>
+                    <p className="text-xs text-slate-500">Các đơn sắp tới cần Lễ tân tiếp nhận xử lý</p>
+                  </div>
                 </div>
-                
-                <div className="space-y-6">
-                   {loadingArrivals ? (
-                     <div className="py-16 flex items-center justify-center text-gray-300">
-                        <Loader2 className="animate-spin" size={28} strokeWidth={1.5} />
-                     </div>
-                   ) : arrivals.length === 0 ? (
-                     <p className="text-sm text-gray-400 italic text-center py-10">Không có khách nào dự kiến nhận phòng trong 24h tới.</p>
-                   ) : (
-                     arrivals.map(b => (
-                       <ArrivalItem
-                         key={b.maDatPhong}
-                         name={b.tenKhach}
-                         room={`${b.phong.loaiPhong.tenLoaiPhong} ${b.phong.soPhong}`}
-                         time={new Date(b.ngayGioNhanDuKien).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
-                         status={b.trangThai === "DA_XAC_NHAN" ? "Đã xác nhận" : "Chờ xác nhận"}
-                       />
-                     ))
-                   )}
-                </div>
-                
-                <Link to="/le-tan/nghiep-vu" className="mt-14 group flex items-center gap-4 text-[10px] font-bold text-navy uppercase tracking-[0.3em] hover:text-gold transition-all">
-                   Truy cập danh sách đầy đủ <ArrowRight size={16} className="text-gold transition-transform group-hover:translate-x-2" />
+                <Link
+                  to="/le-tan/nghiep-vu"
+                  className="text-xs font-semibold text-navy hover:text-gold inline-flex items-center gap-1"
+                >
+                  Tất cả <ArrowRight size={14} />
                 </Link>
               </div>
-           </div>
 
-           <div className="bg-navy text-white rounded-sm p-12 flex flex-col justify-between relative overflow-hidden group shadow-2xl shadow-navy/40">
-              <div className="absolute inset-0 opacity-10 diagonal-stripes pointer-events-none transition-opacity group-hover:opacity-20 duration-1000" />
-              <div className="relative z-10 h-full flex flex-col">
-                <div className="flex items-center justify-between mb-12">
-                   <div className="flex flex-col gap-1">
-                      <h5 className="text-3xl font-serif text-gold">Lưu ý nghiệp vụ</h5>
-                      <span className="text-[9px] font-bold text-white/30 uppercase tracking-widest">Daily Internal Notes</span>
-                   </div>
-                   <div className="w-12 h-12 rounded-full bg-white/5 border border-white/10 flex items-center justify-center">
-                      <ClipboardList size={22} className="text-gold/50" />
-                   </div>
+              {loading ? (
+                <div className="py-12 flex justify-center text-slate-400">
+                  <Loader2 className="animate-spin" size={24} />
                 </div>
-                
-                <div className="space-y-10 flex-1">
-                   {loadingNotes ? (
-                     <div className="py-10 flex items-center justify-center text-white/30">
-                        <Loader2 className="animate-spin" size={28} strokeWidth={1.5} />
-                     </div>
-                   ) : notes.length === 0 ? (
-                     <p className="text-sm text-white/40 italic text-center py-10">Chưa có ghi chú bàn giao ca nào.</p>
-                   ) : (
-                     notes.map((n, idx) => (
-                       <NoteItem
-                         key={n.maGhiChu}
-                         icon={[<Sparkles size={16} />, <Bell size={16} />, <Key size={16} />][idx % 3]}
-                         text={n.noiDung}
-                         meta={`${n.tenNguoiTao} • ${new Date(n.ngayTao).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })}`}
-                       />
-                     ))
-                   )}
+              ) : upcomingArrivals.length === 0 ? (
+                <div className="py-12 text-center text-sm text-slate-400">
+                  Hiện không có đơn nào đang chờ nhận phòng.
                 </div>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {upcomingArrivals.map((b) => {
+                    const isPending = b.trangThai === "CHO_XAC_NHAN";
+                    return (
+                      <div key={b.maDatPhong} className="py-3 flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-10 h-10 rounded-lg bg-navy text-gold font-bold text-xs flex flex-col items-center justify-center shrink-0">
+                            <span className="text-[9px] text-white/60 leading-none">P.</span>
+                            <span>{b.phong.soPhong}</span>
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-navy truncate">{b.tenKhach}</p>
+                            <p className="text-xs text-slate-500 truncate">
+                              {b.soDienThoaiKhach} • {b.phong.loaiPhong.tenLoaiPhong}
+                            </p>
+                          </div>
+                        </div>
 
-                {showNoteForm && (
-                  <div className="relative z-10 mt-8 space-y-4">
-                     <textarea
-                       className="w-full min-h-[100px] p-4 bg-white/5 border border-white/10 rounded-sm text-sm font-light text-white placeholder:text-white/30 focus:outline-none focus:border-gold transition-all resize-none"
-                       placeholder="Nhập nội dung ghi chú bàn giao ca..."
-                       value={newNoteText}
-                       onChange={(e) => setNewNoteText(e.target.value)}
-                     />
-                  </div>
-                )}
+                        <div className="flex items-center gap-3 shrink-0">
+                          <div className="text-right hidden sm:block">
+                            <span className="text-xs font-semibold text-slate-700 flex items-center gap-1 justify-end">
+                              <Clock size={12} className="text-slate-400" />
+                              {new Date(b.ngayGioNhanDuKien).toLocaleString("vi-VN", {
+                                day: "2-digit",
+                                month: "2-digit",
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                            </span>
+                            <span
+                              className={`inline-block mt-0.5 text-[11px] font-semibold px-2 py-0.5 rounded-full ${
+                                isPending
+                                  ? "bg-amber-50 text-amber-700"
+                                  : "bg-emerald-50 text-emerald-700"
+                              }`}
+                            >
+                              {isPending ? "Chờ duyệt" : "Sẵn sàng Check-in"}
+                            </span>
+                          </div>
 
-                <button
-                  type="button"
-                  onClick={() => (showNoteForm ? handleAddNote() : setShowNoteForm(true))}
-                  disabled={savingNote || (showNoteForm && !newNoteText.trim())}
-                  className="relative z-10 mt-14 w-full py-6 bg-gold/10 border border-gold/30 rounded-sm text-[10px] font-bold uppercase tracking-[0.4em] hover:bg-gold hover:text-navy transition-all duration-700 shadow-xl shadow-gold/5 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-3"
-                >
-                   {savingNote && <Loader2 className="animate-spin" size={16} />}
-                   {showNoteForm ? "Lưu ghi chú" : "Thêm ghi chú ca trực mới"}
-                </button>
+                          <Link
+                            to={isPending ? "/le-tan/duyet-dat-phong" : "/le-tan/nghiep-vu"}
+                            className="btn-secondary py-1.5 px-3 text-xs"
+                          >
+                            {isPending ? "Duyệt" : "Check-in"}
+                          </Link>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Shift Handover Notes */}
+          <div className="lg:col-span-5 card-surface p-5 sm:p-6 flex flex-col">
+            <div className="flex items-center gap-2.5 border-b border-slate-100 pb-4 mb-4">
+              <div className="w-9 h-9 rounded-lg bg-gold/15 text-gold-hover flex items-center justify-center">
+                <ClipboardList size={18} />
               </div>
-           </div>
+              <div>
+                <h2 className="text-base font-bold text-navy">Sổ bàn giao ca trực</h2>
+                <p className="text-xs text-slate-500">Ghi chú nội bộ giữa các ca Lễ tân</p>
+              </div>
+            </div>
+
+            <form onSubmit={handleAddNote} className="flex gap-2 mb-4">
+              <input
+                type="text"
+                className="input-field flex-1"
+                placeholder="Nhập lưu ý bàn giao ca mới..."
+                value={newNoteText}
+                onChange={(e) => setNewNoteText(e.target.value)}
+              />
+              <button
+                type="submit"
+                disabled={savingNote || !newNoteText.trim()}
+                className="btn-primary shrink-0 px-3.5"
+              >
+                {savingNote ? <Loader2 size={16} className="animate-spin" /> : <Plus size={16} />}
+                Lưu
+              </button>
+            </form>
+
+            <div className="space-y-2.5 max-h-[300px] overflow-y-auto pr-1 flex-1">
+              {loading ? (
+                <div className="py-10 flex justify-center text-slate-400">
+                  <Loader2 className="animate-spin" size={22} />
+                </div>
+              ) : notes.length === 0 ? (
+                <p className="text-sm text-slate-400 text-center py-8">
+                  Chưa có ghi chú bàn giao ca nào.
+                </p>
+              ) : (
+                notes.map((n) => (
+                  <div
+                    key={n.maGhiChu}
+                    className="p-3 rounded-xl bg-slate-50 border border-slate-200/70 space-y-1"
+                  >
+                    <p className="text-sm text-slate-800 leading-snug">{n.noiDung}</p>
+                    <div className="flex items-center justify-between text-[11px] text-slate-400">
+                      <span className="font-medium text-slate-500 flex items-center gap-1">
+                        <Sparkles size={11} className="text-gold" /> {n.tenNguoiTao}
+                      </span>
+                      <span>
+                        {new Date(n.ngayTao).toLocaleString("vi-VN", {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                          day: "2-digit",
+                          month: "2-digit",
+                        })}
+                      </span>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
         </div>
       </div>
     </DashboardLayout>
   );
 }
 
-function ArrivalItem({ name, room, time, status }: any) {
+function KpiBox({
+  label,
+  value,
+  sub,
+  color,
+  to,
+}: {
+  label: string;
+  value: number;
+  sub: string;
+  color: string;
+  to: string;
+}) {
   return (
-    <div className="flex items-center justify-between p-5 bg-gray-50/30 hover:bg-gray-50 rounded-sm border border-gray-100 transition-all duration-500 group/item cursor-pointer hover:shadow-lg">
-       <div className="flex items-center gap-5">
-          <div className="w-12 h-12 rounded-full bg-navy text-gold flex items-center justify-center font-serif font-bold text-xl group-hover/item:bg-gold group-hover/item:text-navy transition-all duration-500 border border-gold/20 shadow-lg">
-             {name.charAt(0)}
-          </div>
-          <div className="flex flex-col gap-1">
-             <span className="text-base font-bold text-navy tracking-tight">{name}</span>
-             <span className="text-[9px] text-gray-400 font-bold uppercase tracking-widest">{room}</span>
-          </div>
-       </div>
-       <div className="flex flex-col items-end gap-2">
-          <span className="text-sm font-bold text-navy">{time}</span>
-          <span className={`text-[8px] font-bold uppercase tracking-widest px-2.5 py-1 rounded-sm border ${
-             status === 'Đã xác nhận' ? 'bg-success/5 text-success border-success/10' : 
-             status === 'Sắp đến' ? 'bg-navy/5 text-navy border-navy/10' : 'bg-danger/5 text-danger border-danger/10'
-          }`}>{status}</span>
-       </div>
-    </div>
+    <Link
+      to={to}
+      className="card-surface p-4 hover:border-navy/30 hover:shadow-sm transition-all flex flex-col justify-between gap-2"
+    >
+      <div className="flex items-center justify-between">
+        <span className="text-xs font-semibold text-slate-500">{label}</span>
+        <span className={`w-7 h-7 rounded-lg border flex items-center justify-center text-xs font-bold ${color}`}>
+          <BedDouble size={14} />
+        </span>
+      </div>
+      <div>
+        <p className="text-2xl font-bold text-navy">{value}</p>
+        <p className="text-[11px] text-slate-400 mt-0.5">{sub}</p>
+      </div>
+    </Link>
   );
 }
 
-function NoteItem({ icon, text, meta }: any) {
+function ActionShortcut({
+  to,
+  icon,
+  title,
+  desc,
+  primary,
+}: {
+  to: string;
+  icon: React.ReactNode;
+  title: string;
+  desc: string;
+  primary?: boolean;
+}) {
   return (
-    <div className="flex items-start gap-6 group/note cursor-pointer">
-       <div className="mt-1 w-10 h-10 rounded-full bg-white/5 flex items-center justify-center text-gold group-hover/note:bg-gold group-hover/note:text-navy transition-all duration-500 border border-gold/10">
-          {icon}
-       </div>
-       <div className="flex-1 space-y-2">
-          <p className="text-base font-light text-white/70 group-hover/note:text-white transition-colors leading-relaxed italic">
-             "{text}"
-          </p>
-          {meta && (
-            <span className="block text-[9px] font-bold text-gold/50 uppercase tracking-widest">{meta}</span>
-          )}
-          <div className="h-px w-0 bg-gold group-hover/note:w-full transition-all duration-1000 opacity-30" />
-       </div>
-    </div>
+    <Link
+      to={to}
+      className={`rounded-xl p-4 border transition-all flex items-start gap-3.5 group ${
+        primary
+          ? "bg-navy text-white border-navy hover:bg-navy-light shadow-sm"
+          : "bg-white text-navy border-slate-200/80 hover:border-navy/30 hover:shadow-sm"
+      }`}
+    >
+      <div
+        className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+          primary ? "bg-gold text-navy" : "bg-navy/8 text-navy group-hover:bg-gold group-hover:text-white transition-colors"
+        }`}
+      >
+        {icon}
+      </div>
+      <div className="min-w-0">
+        <h3 className={`text-sm font-bold ${primary ? "text-white" : "text-navy"}`}>{title}</h3>
+        <p className={`text-xs mt-0.5 leading-relaxed ${primary ? "text-white/75" : "text-slate-500"}`}>{desc}</p>
+      </div>
+    </Link>
   );
 }

@@ -1,7 +1,9 @@
 package com.example.qlksbackend.service;
 
+import com.example.qlksbackend.dto.DanhGiaChiTietResponse;
 import com.example.qlksbackend.dto.DanhGiaRequest;
 import com.example.qlksbackend.dto.DanhGiaResponse;
+import com.example.qlksbackend.dto.TongQuanDanhGiaResponse;
 import com.example.qlksbackend.entity.DanhGia;
 import com.example.qlksbackend.entity.DatPhong;
 import com.example.qlksbackend.entity.KhachHang;
@@ -14,7 +16,12 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Danh gia / phan hoi cua Khach hang sau khi tra phong (Task Breakdown - Ngay 7).
@@ -61,5 +68,54 @@ public class DanhGiaService {
         return new DanhGiaResponse(
                 danhGia.getMaDG(), maDatPhong, danhGia.getSoSao(),
                 danhGia.getNhanXet(), danhGia.getNgayDanhGia());
+    }
+
+    @Transactional(readOnly = true)
+    public TongQuanDanhGiaResponse layTongQuanDanhGia() {
+        List<DanhGia> ds = danhGiaRepository.findAllByOrderByNgayDanhGiaDesc();
+        long tong = ds.size();
+        double diemTB = tong > 0
+                ? BigDecimal.valueOf(ds.stream().mapToInt(DanhGia::getSoSao).average().orElse(0.0))
+                        .setScale(1, RoundingMode.HALF_UP).doubleValue()
+                : 0.0;
+
+        Map<Integer, Long> phanBo = new LinkedHashMap<>();
+        for (int s = 5; s >= 1; s--) {
+            final int sao = s;
+            phanBo.put(sao, ds.stream().filter(d -> d.getSoSao() != null && d.getSoSao() == sao).count());
+        }
+
+        List<DanhGiaChiTietResponse> danhSach = ds.stream()
+                .map(this::toChiTiet)
+                .toList();
+
+        return new TongQuanDanhGiaResponse(diemTB, tong, phanBo, danhSach);
+    }
+
+    @Transactional
+    public DanhGiaChiTietResponse phanHoiDanhGia(Long maDG, String noiDungPhanHoi) {
+        DanhGia dg = danhGiaRepository.findById(maDG)
+                .orElseThrow(() -> new ApiException("Khong tim thay danh gia.", "MSG02"));
+        dg.setPhanHoi(noiDungPhanHoi.trim());
+        dg.setNgayPhanHoi(LocalDateTime.now());
+        danhGiaRepository.save(dg);
+        return toChiTiet(dg);
+    }
+
+    private DanhGiaChiTietResponse toChiTiet(DanhGia dg) {
+        DatPhong dat = dg.getDatPhong();
+        String tenKhach = dat.getKhachHang() != null ? dat.getKhachHang().getHoTen() : dat.getHoTenKhach();
+        return new DanhGiaChiTietResponse(
+                dg.getMaDG(),
+                dat.getMaDatPhong(),
+                dat.getPhong().getSoPhong(),
+                dat.getPhong().getLoaiPhong().getTenLoaiPhong(),
+                tenKhach != null ? tenKhach : "Khach luu tru",
+                dg.getSoSao(),
+                dg.getNhanXet(),
+                dg.getNgayDanhGia(),
+                dg.getPhanHoi(),
+                dg.getNgayPhanHoi()
+        );
     }
 }

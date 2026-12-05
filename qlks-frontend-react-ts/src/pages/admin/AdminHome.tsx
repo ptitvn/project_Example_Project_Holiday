@@ -1,258 +1,220 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import DashboardLayout from "../../components/DashboardLayout";
-import RealTimeClock from "../../components/RealTimeClock";
+import { formatVND } from "../../components/FolioModal";
 import { listNhanVien, getRevenueGrowth } from "../../api/adminApi";
-import { listPhong } from "../../api/phongApi";
-import type { RevenueGrowth } from "../../types/auth";
-import { 
-  Users, 
-  Hotel, 
-  TrendingUp, 
-  ChevronRight, 
-  ArrowUpRight, 
-  Calendar,
-  Settings,
-  Bell,
-  Sparkles
+import { getTongQuanVanHanh } from "../../api/leTanApi";
+import type { RevenueGrowth, TongQuanVanHanh } from "../../types/auth";
+import {
+  Activity,
+  ArrowRight,
+  BarChart3,
+  BedDouble,
+  ClipboardCheck,
+  DollarSign,
+  HandPlatter,
+  Loader2,
+  Star,
+  TicketPercent,
+  TrendingUp,
+  Users,
 } from "lucide-react";
 
-interface HomeCard {
-  icon: React.ReactNode;
-  title: string;
-  desc: string;
-  to?: string;
-  status?: string;
-  isNew?: boolean;
-}
-
-const CARDS: HomeCard[] = [
-  {
-    icon: <Users className="text-gold" size={24} />,
-    title: "Quản lý nhân sự",
-    desc: "Cấp tài khoản, phân quyền và điều phối đội ngũ vận hành hệ thống khách sạn.",
-    to: "/admin/nhan-vien",
-    status: "Hoạt động"
-  },
-  {
-    icon: <Hotel className="text-gold" size={24} />,
-    title: "Cấu hình lưu trú",
-    desc: "Thiết lập hạng phòng cao cấp, bảng giá linh hoạt và sơ đồ mã số phòng thực tế.",
-    to: "/admin/phong",
-    status: "Hoạt động"
-  },
-  {
-    icon: <Settings className="text-gold" size={24} />,
-    title: "Danh mục dịch vụ",
-    desc: "Quản lý hệ thống Spa, Nhà hàng và các tiện ích nội khu đặc quyền Royal Service.",
-    to: "/admin/dich-vu",
-    status: "Hoạt động"
-  },
-  {
-    icon: <TrendingUp className="text-gold" size={24} />,
-    title: "Trung tâm báo cáo",
-    desc: "Phân tích tăng trưởng doanh thu, tỷ lệ lấp đầy và các chỉ số kinh doanh then chốt.",
-    status: "Hoạt động",
-    to: "/admin/bao-cao-doanh-thu"
-  },
-];
-
-interface DashboardStats {
-  soNhanSu: number;
-  tongSoPhong: number;
-  congSuatPhong: number;
-}
-
-const THU_LABELS = ["Chủ nhật", "Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7"];
-function nhanThuTrongTuan(ngayIso: string): string {
-  return THU_LABELS[new Date(ngayIso + "T00:00:00").getDay()];
+const THU_LABELS = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
+function nhanThu(ngayIso: string): string {
+  const d = new Date(ngayIso + "T00:00:00");
+  return `${THU_LABELS[d.getDay()]} (${d.getDate()}/${d.getMonth() + 1})`;
 }
 
 export default function AdminHome() {
-  const [stats, setStats] = useState<DashboardStats | null>(null);
-  const [loadingStats, setLoadingStats] = useState(true);
+  const [overview, setOverview] = useState<TongQuanVanHanh | null>(null);
+  const [staffCount, setStaffCount] = useState<number>(0);
   const [growth, setGrowth] = useState<RevenueGrowth | null>(null);
-  const [loadingGrowth, setLoadingGrowth] = useState(true);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    async function loadStats() {
-      setLoadingStats(true);
-      try {
-        const [nhanViens, phongs] = await Promise.all([listNhanVien(), listPhong()]);
-        const tongSoPhong = phongs.length;
-        const soPhongDangO = phongs.filter((p) => p.trangThai === "DANG_O").length;
-        const congSuatPhong = tongSoPhong > 0 ? Math.round((soPhongDangO / tongSoPhong) * 100) : 0;
-
-        setStats({
-          soNhanSu: nhanViens.length,
-          tongSoPhong,
-          congSuatPhong,
-        });
-      } catch {
-        setStats({ soNhanSu: 0, tongSoPhong: 0, congSuatPhong: 0 });
-      } finally {
-        setLoadingStats(false);
-      }
-    }
-    async function loadGrowth() {
-      setLoadingGrowth(true);
-      try {
-        setGrowth(await getRevenueGrowth());
-      } catch {
-        setGrowth(null);
-      } finally {
-        setLoadingGrowth(false);
-      }
-    }
-    loadStats();
-    loadGrowth();
+    Promise.all([
+      getTongQuanVanHanh().catch(() => null),
+      listNhanVien().catch(() => []),
+      getRevenueGrowth().catch(() => null),
+    ])
+      .then(([ov, nvs, gr]) => {
+        setOverview(ov);
+        setStaffCount(nvs.length);
+        setGrowth(gr);
+      })
+      .finally(() => setLoading(false));
   }, []);
 
   const maxDoanhThu = Math.max(1, ...(growth?.danhSachNgay.map((d) => d.doanhThu) ?? [1]));
-  const formatTrieu = (val: number) => `${(val / 1_000_000).toFixed(1)}M`;
 
   return (
-    <DashboardLayout title="Tổng quan Quản trị">
-      <div className="space-y-12 pb-20">
-        {/* Welcome Header */}
-        <header className="flex flex-col lg:flex-row lg:items-end justify-between gap-8 animate-in fade-in slide-in-from-left-4 duration-700">
-          <div className="max-w-3xl">
-            <div className="flex items-center gap-2 text-gold mb-3 uppercase tracking-[0.4em] text-[10px] font-bold">
-              <Sparkles size={16} />
-              <span>Real-time Operations Intelligence</span>
-            </div>
-            <h3 className="text-5xl font-serif text-navy leading-tight mb-4">Chào mừng trở lại, <br />Quản trị viên Hệ thống</h3>
-            <p className="text-gray-400 font-light text-lg italic leading-relaxed">
-              "Sự tinh tế nằm ở cách chúng ta vận hành. Chúc quý quản lý có một ngày làm việc hiệu quả."
-            </p>
-          </div>
-          <div className="flex items-center gap-4">
-             <div className="px-6 py-3 bg-white border border-gray-100 rounded-sm shadow-sm flex items-center gap-3">
-                <Calendar size={16} className="text-gold" />
-                <span className="text-[10px] font-bold text-navy uppercase tracking-widest whitespace-nowrap">
-                   <RealTimeClock />
-                </span>
-             </div>
-             <button className="p-3 bg-navy text-white rounded-sm hover:bg-gold hover:text-navy transition-all duration-500 shadow-xl shadow-navy/10">
-                <Settings size={20} />
-             </button>
-          </div>
-        </header>
-
-        {/* Proportional Stats Cluster */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-          <StatWidget 
-            label="Quy mô Nhân sự" 
-            value={stats?.soNhanSu ?? 0} 
-            unit="Thành viên" 
-            loading={loadingStats} 
-            color="text-navy"
-            bg="bg-navy/5"
-            icon={<Users size={28} />}
+    <DashboardLayout
+      title="Tổng quan Quản trị khách sạn"
+      subtitle="Giám sát chỉ số kinh doanh, công suất phòng và nhật ký vận hành theo thời gian thực"
+    >
+      <div className="space-y-6">
+        {/* Top Metrics */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          <MetricTile
+            label="Doanh thu tháng này"
+            value={loading ? "..." : formatVND(overview?.doanhThuThangNay ?? 0)}
+            sub={`Hôm nay: ${formatVND(overview?.doanhThuHomNay ?? 0)}`}
+            icon={<DollarSign size={20} />}
+            accent="bg-navy text-gold"
           />
-          <StatWidget 
-            label="Hệ thống Phòng" 
-            value={stats?.tongSoPhong ?? 0} 
-            unit="Căn hộ cao cấp" 
-            loading={loadingStats} 
-            color="text-gold"
-            bg="bg-gold/5"
-            icon={<Hotel size={28} />}
+          <MetricTile
+            label="Công suất lấp đầy"
+            value={loading ? "..." : `${overview?.congSuatPhanTram ?? 0}%`}
+            sub={`${overview?.phongDangO ?? 0} đang ở / ${overview?.tongSoPhong ?? 0} phòng`}
+            icon={<BedDouble size={20} />}
+            accent="bg-emerald-100 text-emerald-700"
           />
-          <StatWidget 
-            label="Công suất hiện tại" 
-            value={`${stats?.congSuatPhong ?? 0}%`} 
-            unit="Tỷ lệ lấp đầy" 
-            loading={loadingStats} 
-            color="text-success"
-            bg="bg-success/5"
-            icon={<TrendingUp size={28} />}
+          <MetricTile
+            label="Đánh giá khách hàng"
+            value={loading ? "..." : `${overview?.diemDanhGiaTrungBinh ?? 0} / 5.0`}
+            sub={`${overview?.tongSoDanhGia ?? 0} lượt nhận xét thực tế`}
+            icon={<Star size={20} />}
+            accent="bg-amber-100 text-amber-700"
+          />
+          <MetricTile
+            label="Nhân sự & Đơn chờ"
+            value={loading ? "..." : `${staffCount} nhân sự`}
+            sub={`${overview?.donChoXacNhan ?? 0} đơn online đang chờ duyệt`}
+            icon={<Users size={20} />}
+            accent="bg-blue-100 text-blue-700"
           />
         </div>
 
-        {/* Management Board */}
-        <section className="space-y-10">
-          <div className="flex items-center gap-6">
-            <h4 className="text-2xl font-serif text-navy whitespace-nowrap">Trung tâm Điều hành</h4>
-            <div className="h-px flex-1 bg-gradient-to-r from-gray-100 to-transparent" />
-          </div>
+        {/* Quick Modules Grid */}
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+          <QuickModule to="/admin/phong" icon={<BedDouble size={18} />} label="Phòng & Bảng giá" />
+          <QuickModule to="/admin/dich-vu" icon={<HandPlatter size={18} />} label="Dịch vụ đi kèm" />
+          <QuickModule to="/admin/khuyen-mai" icon={<TicketPercent size={18} />} label="Mã khuyến mãi" />
+          <QuickModule to="/admin/nhan-vien" icon={<Users size={18} />} label="Nhân sự" />
+          <QuickModule to="/admin/bao-cao-doanh-thu" icon={<BarChart3 size={18} />} label="Báo cáo doanh thu" />
+          <QuickModule to="/le-tan/duyet-dat-phong" icon={<ClipboardCheck size={18} />} label="Duyệt đơn online" />
+        </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
-            {CARDS.map((c) => (
-              <ManagementCard key={c.title} {...c} />
-            ))}
-          </div>
-        </section>
+        {/* 7-Day Revenue Chart + Live Activity Feed */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {/* Revenue Chart */}
+          <div className="lg:col-span-7 card-surface p-6 flex flex-col justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+              <div>
+                <h2 className="text-base font-bold text-navy">Biểu đồ doanh thu 7 ngày gần nhất</h2>
+                <p className="text-xs text-slate-500">Tổng hợp từ các hoá đơn đã quyết toán</p>
+              </div>
+              {growth && (
+                <span
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold ${
+                    growth.phanTramTangTruong >= 0
+                      ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                      : "bg-red-50 text-red-600 border border-red-200"
+                  }`}
+                >
+                  <TrendingUp size={14} className={growth.phanTramTangTruong < 0 ? "rotate-180" : ""} />
+                  {growth.phanTramTangTruong >= 0 ? "+" : ""}
+                  {growth.phanTramTangTruong}% so với 7 ngày trước
+                </span>
+              )}
+            </div>
 
-        {/* System Insights & Activity */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-10">
-          <div className="lg:col-span-2 bg-white rounded-sm border border-gray-100 shadow-sm p-10 flex flex-col justify-between overflow-hidden relative group">
-             <div className="absolute top-0 right-0 w-80 h-80 bg-gold/5 rounded-full -mr-40 -mt-40 transition-transform group-hover:scale-125 duration-1000" />
-             <div className="relative z-10">
-               <div className="flex items-center justify-between mb-10">
-                 <h5 className="text-3xl font-serif text-navy">Tăng trưởng Doanh thu</h5>
-                 {!loadingGrowth && growth && (
-                   <div className={`flex items-center gap-2 px-3 py-1 rounded-full border ${growth.phanTramTangTruong >= 0 ? 'bg-success/10 border-success/20' : 'bg-danger/10 border-danger/20'}`}>
-                     <TrendingUp size={12} className={growth.phanTramTangTruong >= 0 ? 'text-success' : 'text-danger rotate-180'} />
-                     <span className={`text-[9px] font-bold uppercase tracking-widest ${growth.phanTramTangTruong >= 0 ? 'text-success' : 'text-danger'}`}>
-                       {growth.phanTramTangTruong >= 0 ? '+' : ''}{growth.phanTramTangTruong}% so với tuần trước
-                     </span>
-                   </div>
-                 )}
-               </div>
-               
-               <div className="h-64 flex items-end gap-3 px-2 mb-10">
-                 {loadingGrowth ? (
-                   <div className="flex-1 h-full flex items-center justify-center text-gray-300 text-xs font-serif italic">Đang tải dữ liệu...</div>
-                 ) : (growth?.danhSachNgay ?? []).map((d, i) => {
-                   const h = Math.round((d.doanhThu / maxDoanhThu) * 100);
-                   return (
-                     <div key={d.ngay} className="flex-1 h-full bg-navy/5 rounded-t-sm relative group/bar cursor-pointer transition-all duration-500 overflow-hidden">
-                        <div 
-                          className={`absolute inset-x-0 bottom-0 bg-gold transition-all duration-1000 ease-out group-hover/bar:bg-navy`} 
-                          style={{ height: `${h}%`, transitionDelay: `${i * 100}ms` }} 
-                        />
-                        {/* Tooltip on hover */}
-                        <div className="absolute top-2 inset-x-0 text-center opacity-0 group-hover/bar:opacity-100 transition-opacity">
-                           <span className="text-[8px] font-bold text-white bg-navy px-1.5 py-0.5 rounded-sm">
-                             {formatTrieu(d.doanhThu)}
-                           </span>
+            {loading ? (
+              <div className="h-56 flex items-center justify-center text-slate-400">
+                <Loader2 className="animate-spin" size={26} />
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="h-52 flex items-end gap-3 pt-6 px-1">
+                  {(growth?.danhSachNgay ?? []).map((d) => {
+                    const pct = d.doanhThu > 0 ? Math.max(8, Math.round((d.doanhThu / maxDoanhThu) * 100)) : 3;
+                    return (
+                      <div key={d.ngay} className="flex-1 h-full flex flex-col justify-end items-center gap-1.5 group">
+                        <span className="text-[10px] font-semibold text-slate-600 whitespace-nowrap">
+                          {d.doanhThu > 0 ? `${(d.doanhThu / 1000).toLocaleString("vi-VN")}k` : "0"}
+                        </span>
+                        <div className="w-full flex-1 bg-slate-100 rounded-t-lg flex items-end overflow-hidden">
+                          <div
+                            className={`w-full rounded-t-lg transition-all duration-500 ${
+                              d.doanhThu > 0 ? "bg-navy group-hover:bg-gold" : "bg-slate-200"
+                            }`}
+                            style={{ height: `${pct}%` }}
+                            title={`${d.ngay}: ${formatVND(d.doanhThu)}`}
+                          />
                         </div>
-                     </div>
-                   );
-                 })}
-               </div>
-               
-               <div className="flex items-center justify-between text-[10px] font-bold text-gray-400 uppercase tracking-[0.3em] border-t border-gray-50 pt-8">
-                 {(growth?.danhSachNgay ?? []).map((d) => (
-                   <span key={d.ngay}>{nhanThuTrongTuan(d.ngay)}</span>
-                 ))}
-               </div>
-             </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 text-[11px] font-medium text-slate-500">
+                  {(growth?.danhSachNgay ?? []).map((d) => (
+                    <span key={d.ngay} className="flex-1 text-center truncate">
+                      {nhanThu(d.ngay)}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="pt-4 mt-4 border-t border-slate-100 flex justify-end">
+              <Link
+                to="/admin/bao-cao-doanh-thu"
+                className="text-xs font-semibold text-navy hover:text-gold inline-flex items-center gap-1"
+              >
+                Xem báo cáo chi tiết & Xuất Excel <ArrowRight size={14} />
+              </Link>
+            </div>
           </div>
 
-          <div className="bg-navy text-white rounded-sm p-10 flex flex-col justify-between relative overflow-hidden group shadow-2xl shadow-navy/30">
-             <div className="absolute inset-0 opacity-10 diagonal-stripes pointer-events-none transition-opacity group-hover:opacity-15 duration-1000" />
-             <div className="relative z-10 h-full flex flex-col">
-               <div className="flex items-center justify-between mb-10">
-                 <h5 className="text-2xl font-serif text-gold">Nhật ký Hệ thống</h5>
-                 <div className="w-10 h-10 rounded-full bg-white/5 border border-white/10 flex items-center justify-center relative">
-                   <Bell size={18} className="text-gold animate-pulse" />
-                   <div className="absolute top-0 right-0 w-2 h-2 bg-danger rounded-full ring-2 ring-navy" />
-                 </div>
-               </div>
-               
-               <div className="space-y-8 flex-1">
-                 <NotificationItem text="Có 02 yêu cầu cấp quyền nhân sự mới cần được phê duyệt" time="5 phút trước" />
-                 <NotificationItem text="Báo cáo hiệu suất tháng 06 đã sẵn sàng để truy xuất" time="1 giờ trước" />
-                 <NotificationItem text="Lịch bảo trì định kỳ cụm máy chủ dự kiến bắt đầu lúc 02:00" time="4 giờ trước" />
-                 <NotificationItem text="Hoàn tất đồng bộ 120 đơn đặt phòng từ hệ thống Booking.com" time="12 giờ trước" />
-               </div>
+          {/* Real Live Activity Feed */}
+          <div className="lg:col-span-5 card-surface p-6 flex flex-col">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-4 mb-4">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-navy/8 text-navy flex items-center justify-center">
+                  <Activity size={17} />
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-navy">Nhật ký hoạt động thực tế</h2>
+                  <p className="text-xs text-slate-500">Đặt phòng, Check-in/out & Đánh giá mới nhất</p>
+                </div>
+              </div>
+            </div>
 
-               <button className="relative z-10 mt-12 w-full py-5 border border-gold/20 rounded-sm text-[10px] font-bold uppercase tracking-[0.3em] hover:bg-gold hover:text-navy hover:border-gold transition-all duration-500 active:scale-95">
-                  Truy cập nhật ký đầy đủ
-               </button>
-             </div>
+            {loading ? (
+              <div className="py-14 flex justify-center text-slate-400">
+                <Loader2 className="animate-spin" size={24} />
+              </div>
+            ) : !overview || overview.hoatDongGanDay.length === 0 ? (
+              <p className="text-sm text-slate-400 py-12 text-center">
+                Chưa có hoạt động giao dịch nào được ghi nhận.
+              </p>
+            ) : (
+              <div className="space-y-3 overflow-y-auto max-h-[320px] pr-1">
+                {overview.hoatDongGanDay.map((ev, idx) => (
+                  <div
+                    key={idx}
+                    className="p-3 rounded-xl bg-slate-50 border border-slate-200/70 flex items-start justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-navy">{ev.tieuDe}</p>
+                      <p className="text-xs text-slate-600 truncate mt-0.5">{ev.moTa}</p>
+                    </div>
+                    <span className="text-[11px] text-slate-400 shrink-0 whitespace-nowrap">
+                      {ev.thoiGian
+                        ? new Date(ev.thoiGian).toLocaleString("vi-VN", {
+                            day: "2-digit",
+                            month: "2-digit",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })
+                        : ""}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -260,69 +222,43 @@ export default function AdminHome() {
   );
 }
 
-function StatWidget({ label, value, unit, loading, color, bg, icon }: any) {
+function MetricTile({
+  label,
+  value,
+  sub,
+  icon,
+  accent,
+}: {
+  label: string;
+  value: string;
+  sub: string;
+  icon: React.ReactNode;
+  accent: string;
+}) {
   return (
-    <div className="bg-white p-10 rounded-sm border border-gray-100 shadow-sm flex flex-col gap-10 group hover:shadow-2xl transition-all duration-700 relative overflow-hidden border-b-4 border-b-transparent hover:border-b-gold/50">
-      <div className="flex items-center justify-between">
-        <div className={`w-16 h-16 rounded-full ${bg} ${color} flex items-center justify-center transition-all duration-700 group-hover:scale-110 group-hover:rotate-12 border border-current/5`}>
-          {icon}
-        </div>
-        <div className="flex flex-col items-end gap-1">
-           <ArrowUpRight size={20} className="text-gray-100 group-hover:text-gold transition-all duration-500 group-hover:translate-x-1 group-hover:-translate-y-1" />
-           <div className="h-1 w-8 bg-gray-50 rounded-full group-hover:w-12 transition-all duration-700" />
-        </div>
+    <div className="card-surface p-5 flex items-start justify-between gap-3">
+      <div className="min-w-0">
+        <p className="text-xs font-semibold text-slate-500">{label}</p>
+        <p className="text-2xl font-bold text-navy mt-1 truncate">{value}</p>
+        <p className="text-xs text-slate-400 mt-1 truncate">{sub}</p>
       </div>
-      <div className="space-y-2">
-        <p className="text-[10px] font-bold text-gray-400 uppercase tracking-[0.4em]">{label}</p>
-        <div className="flex items-baseline gap-3">
-          <h5 className={`text-5xl font-serif font-bold ${color} tracking-tighter`}>
-            {loading ? <span className="animate-pulse opacity-10">---</span> : value}
-          </h5>
-          <span className="text-[10px] font-medium text-gray-300 italic tracking-widest uppercase">{unit}</span>
-        </div>
+      <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${accent}`}>
+        {icon}
       </div>
     </div>
   );
 }
 
-function ManagementCard({ icon, title, desc, to, status, isNew }: HomeCard) {
-  const content = (
-    <div className={`h-full p-10 bg-white border border-gray-100 rounded-sm shadow-sm transition-all duration-700 hover:shadow-2xl hover:-translate-y-2 flex flex-col group ${!to ? 'opacity-60 pointer-events-none' : 'cursor-pointer'}`}>
-      <div className="w-14 h-14 rounded-full bg-gold/5 border border-gold/10 flex items-center justify-center mb-10 group-hover:bg-navy group-hover:border-navy transition-all duration-700">
-        <span className="group-hover:text-gold transition-colors duration-700">{icon}</span>
-      </div>
-      <h5 className="text-2xl font-serif text-navy mb-6 group-hover:text-gold transition-colors duration-500">{title}</h5>
-      <p className="text-sm text-gray-400 font-light leading-relaxed mb-12 flex-1 italic">
-        "{desc}"
-      </p>
-      
-      <div className="flex items-center justify-between border-t border-gray-50 pt-8">
-        {isNew ? (
-          <div className="flex items-center gap-2">
-            <div className="w-1.5 h-1.5 bg-warning rounded-full animate-ping" />
-            <span className="text-[9px] font-bold uppercase tracking-widest text-warning">Upcoming</span>
-          </div>
-        ) : (
-          <span className="text-[9px] font-bold uppercase tracking-widest px-4 py-1.5 bg-success/10 text-success border border-success/20 rounded-full">{status}</span>
-        )}
-        {to && (
-          <div className="flex items-center gap-2 text-gold group-hover:gap-4 transition-all duration-500">
-            <span className="text-[8px] font-bold uppercase tracking-widest opacity-0 group-hover:opacity-100 transition-opacity">Khám phá</span>
-            <ChevronRight size={18} className="transition-transform group-hover:translate-x-1" />
-          </div>
-        )}
-      </div>
-    </div>
-  );
-
-  return to ? <Link to={to} className="no-underline block h-full">{content}</Link> : <div className="h-full">{content}</div>;
-}
-
-function NotificationItem({ text, time }: { text: string, time: string }) {
+function QuickModule({ to, icon, label }: { to: string; icon: React.ReactNode; label: string }) {
   return (
-    <div className="flex flex-col gap-2 group/item cursor-pointer border-l-2 border-transparent hover:border-gold pl-4 transition-all duration-500">
-       <p className="text-sm font-light text-white/70 group-hover/item:text-white transition-colors leading-relaxed">{text}</p>
-       <span className="text-[8px] font-bold text-white/20 uppercase tracking-[0.2em]">{time}</span>
-    </div>
+    <Link
+      to={to}
+      className="card-surface p-3.5 hover:border-navy/30 hover:shadow-xs transition-all flex items-center gap-2.5 text-xs font-semibold text-navy"
+    >
+      <span className="w-8 h-8 rounded-lg bg-slate-100 text-navy flex items-center justify-center shrink-0">
+        {icon}
+      </span>
+      <span className="truncate">{label}</span>
+    </Link>
   );
 }

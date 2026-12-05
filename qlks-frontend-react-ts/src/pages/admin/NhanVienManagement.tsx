@@ -1,6 +1,7 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import DashboardLayout from "../../components/DashboardLayout";
 import Modal from "../../components/Modal";
+import { useToast } from "../../components/Toast";
 import {
   createNhanVien,
   deleteNhanVien,
@@ -12,29 +13,21 @@ import {
 import { ApiClientError } from "../../api/client";
 import type { CreateNhanVienRequest, NhanVien, UpdateNhanVienRequest } from "../../types/auth";
 import {
-  IconEdit,
-  IconTrash,
-  IconLock,
-  IconUnlock,
-} from "../../components/Icons";
-import { 
-  Loader2, 
-  Mail, 
-  Phone, 
-  ShieldCheck, 
-  ShieldAlert, 
-  Briefcase,
   AlertCircle,
+  Edit2,
+  Loader2,
+  Lock,
+  Mail,
+  Phone,
   Search,
-  Filter,
+  Trash2,
+  Unlock,
   UserPlus,
-  ChevronRight,
-  User
 } from "lucide-react";
 
-const VAI_TRO_LABEL: Record<string, string> = { 
-  LETAN: "Lễ tân", 
-  ADMIN: "Quản trị viên" 
+const VAI_TRO_LABEL: Record<string, string> = {
+  LETAN: "Lễ tân",
+  ADMIN: "Quản trị viên",
 };
 
 type ModalMode = { type: "create" } | { type: "edit"; nv: NhanVien } | null;
@@ -49,19 +42,19 @@ const EMPTY_CREATE: CreateNhanVienRequest = {
 };
 
 export default function NhanVienManagement() {
+  const { showToast } = useToast();
   const [items, setItems] = useState<NhanVien[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [modal, setModal] = useState<ModalMode>(null);
   const [searchTerm, setSearchTerm] = useState("");
+  const [roleFilter, setRoleFilter] = useState<"ALL" | "ADMIN" | "LETAN">("ALL");
 
   async function load() {
     setLoading(true);
-    setError(null);
     try {
       setItems(await listNhanVien());
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Không tải được danh sách nhân viên.");
+      showToast(err instanceof ApiClientError ? err.message : "Không tải được danh sách nhân viên.", "error");
     } finally {
       setLoading(false);
     }
@@ -69,196 +62,210 @@ export default function NhanVienManagement() {
 
   useEffect(() => {
     load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const filteredItems = items.filter(nv => 
-    nv.hoTen.toLowerCase().includes(searchTerm.toLowerCase()) || 
-    nv.email.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const filteredItems = useMemo(() => {
+    const kw = searchTerm.trim().toLowerCase();
+    return items.filter((nv) => {
+      if (roleFilter !== "ALL" && nv.vaiTro !== roleFilter) return false;
+      if (!kw) return true;
+      return (
+        nv.hoTen.toLowerCase().includes(kw) ||
+        nv.email.toLowerCase().includes(kw) ||
+        (nv.soDienThoai && nv.soDienThoai.includes(kw))
+      );
+    });
+  }, [items, searchTerm, roleFilter]);
 
   async function handleToggleLock(nv: NhanVien) {
     try {
       if (nv.trangThai === "ACTIVE") {
         await lockNhanVien(nv.maNV);
+        showToast(`Đã khoá tài khoản ${nv.hoTen}.`);
       } else {
         await unlockNhanVien(nv.maNV);
+        showToast(`Đã mở khoá tài khoản ${nv.hoTen}.`);
       }
       await load();
     } catch (err) {
-      alert(err instanceof ApiClientError ? err.message : "Thao tác thất bại.");
+      showToast(err instanceof ApiClientError ? err.message : "Thao tác thất bại.", "error");
     }
   }
 
   async function handleDelete(nv: NhanVien) {
-    if (!confirm(`Xoá tài khoản nhân viên "${nv.hoTen}"? Hành động này không thể hoàn tác.`)) return;
+    if (!confirm(`Xoá nhân sự "${nv.hoTen}"? Hành động này không thể hoàn tác.`)) return;
     try {
       await deleteNhanVien(nv.maNV);
+      showToast(`Đã xoá nhân sự ${nv.hoTen}.`);
       await load();
     } catch (err) {
-      alert(err instanceof ApiClientError ? err.message : "Không thể xoá nhân viên này.");
+      showToast(err instanceof ApiClientError ? err.message : "Không thể xoá nhân sự này.", "error");
     }
   }
 
   return (
-    <DashboardLayout title="Quản lý Nhân sự">
-      <div className="space-y-10">
-        {/* Page Header */}
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-6 animate-in fade-in slide-in-from-left-4 duration-700">
-          <div>
-            <h3 className="text-4xl font-serif text-navy mb-2">Đội ngũ Nhân sự</h3>
-            <p className="text-gray-500 font-light max-w-xl italic">
-              Quản lý danh sách, cấp quyền và bảo mật tài khoản cho đội ngũ vận hành hệ thống Heritage Boutique & Spa.
-            </p>
+    <DashboardLayout
+      title="Quản lý Nhân sự & Phân quyền"
+      subtitle="Tạo tài khoản Lễ tân / Quản trị viên, cập nhật thông tin và khoá/mở quyền truy cập"
+    >
+      <div className="space-y-6">
+        {/* Toolbar */}
+        <div className="card-surface p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-2.5 flex-1">
+            <div className="relative w-full sm:w-72">
+              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                placeholder="Tìm theo tên, email, SĐT..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="input-field pl-9 py-2"
+              />
+            </div>
+
+            <select
+              value={roleFilter}
+              onChange={(e) => setRoleFilter(e.target.value as "ALL" | "ADMIN" | "LETAN")}
+              className="input-field py-2 w-auto"
+            >
+              <option value="ALL">Tất cả vai trò ({items.length})</option>
+              <option value="LETAN">Lễ tân</option>
+              <option value="ADMIN">Quản trị viên</option>
+            </select>
           </div>
-          <button 
-            className="px-8 py-3.5 bg-navy text-white font-bold text-[10px] uppercase tracking-widest rounded-sm hover:bg-gold hover:text-navy transition-all flex items-center gap-3 shadow-2xl shadow-navy/20 active:scale-95 group"
-            onClick={() => setModal({ type: "create" })}
-          >
-            <UserPlus size={16} />
-            Thêm nhân sự mới
-            <ChevronRight size={14} className="transition-transform group-hover:translate-x-1" />
+
+          <button onClick={() => setModal({ type: "create" })} className="btn-primary py-2 shrink-0">
+            <UserPlus size={16} /> Thêm nhân sự
           </button>
         </div>
 
-        {/* Toolbar */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 bg-white p-6 rounded-sm border border-gray-100 shadow-sm">
-          <div className="relative min-w-[320px] flex-1">
-             <input
-               placeholder="Tìm kiếm theo tên hoặc email..."
-               value={searchTerm}
-               onChange={(e) => setSearchTerm(e.target.value)}
-               className="w-full pl-10 pr-4 py-3 bg-gray-50/50 border border-gray-100 rounded-sm text-sm focus:outline-none focus:border-gold transition-all placeholder:text-gray-300 font-light"
-             />
-             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-300" size={16} />
-          </div>
-          <div className="flex items-center gap-4">
-             <div className="px-4 py-3 bg-gray-50/50 border border-gray-100 rounded-sm text-[10px] font-bold text-gray-400 uppercase tracking-widest flex items-center gap-2">
-                <Filter size={12} />
-                Lọc theo vai trò
-             </div>
-             <div className="h-8 w-px bg-gray-100 mx-2" />
-             <span className="text-[10px] font-bold text-navy uppercase tracking-widest">
-                Tổng số: <span className="text-gold">{filteredItems.length}</span>
-             </span>
-          </div>
-        </div>
-
-        {error && (
-          <div className="p-4 bg-danger/10 border border-danger/20 rounded-sm text-danger text-sm flex items-center gap-3 animate-in fade-in">
-            <AlertCircle size={18} /> {error}
-          </div>
-        )}
-
-        {/* Modern Table */}
-        <div className="bg-white rounded-sm border border-gray-100 shadow-sm overflow-hidden animate-in fade-in duration-500 pb-20">
-          <table className="w-full text-left border-collapse">
-            <thead className="bg-gray-50/50 text-gray-400 uppercase text-[9px] font-bold tracking-[0.2em] border-b border-gray-100">
-              <tr>
-                <th className="px-8 py-6">Nhân sự</th>
-                <th className="px-8 py-6">Liên hệ</th>
-                <th className="px-8 py-6">Vị trí & Chức vụ</th>
-                <th className="px-8 py-6">Trạng thái</th>
-                <th className="px-8 py-6 text-right">Quản lý</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-50">
-              {loading ? (
+        {/* Table */}
+        <div className="card-surface overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead className="bg-slate-50 text-xs font-semibold text-slate-500 border-b border-slate-200">
                 <tr>
-                   <td colSpan={5} className="px-8 py-32">
-                      <div className="flex flex-col items-center gap-4 text-gray-300 font-serif italic">
-                         <Loader2 className="animate-spin" size={32} />
-                         <span className="tracking-widest uppercase">Đang đồng bộ dữ liệu...</span>
-                      </div>
-                   </td>
+                  <th className="px-5 py-3.5">Nhân sự</th>
+                  <th className="px-5 py-3.5">Liên hệ</th>
+                  <th className="px-5 py-3.5">Vai trò & Chức vụ</th>
+                  <th className="px-5 py-3.5">Trạng thái</th>
+                  <th className="px-5 py-3.5 text-right">Thao tác</th>
                 </tr>
-              ) : filteredItems.length === 0 ? (
-                <tr>
-                   <td colSpan={5} className="px-8 py-32 text-center text-gray-300 font-serif italic text-lg tracking-widest">
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {loading ? (
+                  <tr>
+                    <td colSpan={5} className="py-16 text-center text-slate-400">
+                      <Loader2 className="animate-spin inline-block mr-2" size={22} />
+                      Đang tải danh sách nhân sự...
+                    </td>
+                  </tr>
+                ) : filteredItems.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-16 text-center text-slate-400 text-sm">
                       Không tìm thấy nhân sự phù hợp.
-                   </td>
-                </tr>
-              ) : filteredItems.map((nv) => (
-                <tr key={nv.maNV} className="hover:bg-cream/30 transition-colors group">
-                  <td className="px-8 py-6">
-                    <div className="flex items-center gap-4">
-                      <div className="w-12 h-12 rounded-full bg-navy text-gold flex items-center justify-center font-serif font-bold text-xl border border-gold/20 shadow-md">
-                         {nv.hoTen.charAt(0)}
-                      </div>
-                      <div className="flex flex-col">
-                        <span className="font-bold text-navy font-serif text-lg tracking-tight">{nv.hoTen}</span>
-                        <div className="flex items-center gap-1.5">
-                           {nv.vaiTro === 'ADMIN' ? <ShieldCheck size={10} className="text-gold" /> : <ShieldAlert size={10} className="text-navy/40" />}
-                           <span className="text-[9px] font-bold text-gray-400 uppercase tracking-widest">{VAI_TRO_LABEL[nv.vaiTro]}</span>
+                    </td>
+                  </tr>
+                ) : (
+                  filteredItems.map((nv) => (
+                    <tr key={nv.maNV} className="hover:bg-slate-50/70">
+                      <td className="px-5 py-4">
+                        <div className="flex items-center gap-3">
+                          <div className="w-9 h-9 rounded-full bg-navy text-gold font-bold text-sm flex items-center justify-center shrink-0">
+                            {nv.hoTen.charAt(0).toUpperCase()}
+                          </div>
+                          <span className="font-bold text-navy">{nv.hoTen}</span>
                         </div>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="px-8 py-6">
-                    <div className="flex flex-col gap-1.5">
-                       <div className="flex items-center gap-2 text-gray-500">
-                          <Mail size={12} className="text-gold/50" />
-                          <span className="text-xs font-medium">{nv.email}</span>
-                       </div>
-                       <div className="flex items-center gap-2 text-gray-500">
-                          <Phone size={12} className="text-gold/50" />
-                          <span className="text-xs font-medium">{nv.soDienThoai || "Chưa cập nhật"}</span>
-                       </div>
-                    </div>
-                  </td>
-                  <td className="px-8 py-6">
-                    <div className="flex items-center gap-2 text-navy/70">
-                       <Briefcase size={14} className="text-gold" />
-                       <span className="text-sm font-medium">{nv.chucVu || "Cán bộ nhân viên"}</span>
-                    </div>
-                  </td>
-                  <td className="px-8 py-6">
-                    <StatusPill status={nv.trangThai} />
-                  </td>
-                  <td className="px-8 py-6 text-right opacity-0 group-hover:opacity-100 transition-all duration-300 translate-x-2 group-hover:translate-x-0">
-                    <div className="flex items-center justify-end gap-2">
-                      <button onClick={() => setModal({ type: "edit", nv })} className="p-2.5 bg-navy/5 text-navy hover:bg-navy hover:text-white rounded-sm transition-all shadow-sm" title="Sửa thông tin">
-                        <IconEdit size={14} />
-                      </button>
-                      <button onClick={() => handleToggleLock(nv)} className="p-2.5 bg-gold/5 text-gold hover:bg-gold hover:text-navy rounded-sm transition-all shadow-sm" title={nv.trangThai === "ACTIVE" ? "Khoá" : "Mở khoá"}>
-                        {nv.trangThai === "ACTIVE" ? <IconLock size={14} /> : <IconUnlock size={14} />}
-                      </button>
-                      <button onClick={() => handleDelete(nv)} className="p-2.5 bg-danger/5 text-danger hover:bg-danger hover:text-white rounded-sm transition-all shadow-sm" title="Xoá vĩnh viễn">
-                        <IconTrash size={14} />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                      </td>
+                      <td className="px-5 py-4 text-xs text-slate-600 space-y-0.5">
+                        <div className="flex items-center gap-1.5">
+                          <Mail size={12} className="text-slate-400" /> {nv.email}
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <Phone size={12} className="text-slate-400" /> {nv.soDienThoai || "Chưa cập nhật"}
+                        </div>
+                      </td>
+                      <td className="px-5 py-4 text-xs">
+                        <span className="font-semibold text-navy block">{VAI_TRO_LABEL[nv.vaiTro]}</span>
+                        <span className="text-slate-500">{nv.chucVu || "Nhân viên"}</span>
+                      </td>
+                      <td className="px-5 py-4">
+                        <span
+                          className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${
+                            nv.trangThai === "ACTIVE"
+                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                              : "bg-red-50 text-red-600 border-red-200"
+                          }`}
+                        >
+                          {nv.trangThai === "ACTIVE" ? "Đang hoạt động" : "Đã khoá"}
+                        </span>
+                      </td>
+                      <td className="px-5 py-4 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            onClick={() => setModal({ type: "edit", nv })}
+                            className="btn-secondary py-1.5 px-2.5 text-xs"
+                          >
+                            <Edit2 size={13} /> Sửa
+                          </button>
+                          <button
+                            onClick={() => handleToggleLock(nv)}
+                            className="btn-secondary py-1.5 px-2.5 text-xs"
+                            title={nv.trangThai === "ACTIVE" ? "Khoá tài khoản" : "Mở khoá"}
+                          >
+                            {nv.trangThai === "ACTIVE" ? (
+                              <>
+                                <Lock size={13} className="text-amber-600" /> Khoá
+                              </>
+                            ) : (
+                              <>
+                                <Unlock size={13} className="text-emerald-600" /> Mở
+                              </>
+                            )}
+                          </button>
+                          <button
+                            onClick={() => handleDelete(nv)}
+                            className="px-2.5 py-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 text-xs font-semibold"
+                            title="Xoá nhân sự"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
 
       {modal?.type === "create" && (
-        <CreateNhanVienModal onClose={() => setModal(null)} onSaved={load} />
+        <CreateNhanVienModal
+          onClose={() => setModal(null)}
+          onSaved={() => {
+            setModal(null);
+            load();
+          }}
+        />
       )}
       {modal?.type === "edit" && (
-        <EditNhanVienModal nv={modal.nv} onClose={() => setModal(null)} onSaved={load} />
+        <EditNhanVienModal
+          nv={modal.nv}
+          onClose={() => setModal(null)}
+          onSaved={() => {
+            setModal(null);
+            load();
+          }}
+        />
       )}
     </DashboardLayout>
   );
 }
 
-function StatusPill({ status }: { status: "ACTIVE" | "LOCKED" }) {
-  return (
-    <span className={`px-4 py-1.5 rounded-full text-[9px] font-bold uppercase tracking-widest border ${
-      status === 'ACTIVE' 
-        ? 'bg-success/5 text-success border-success/20' 
-        : 'bg-danger/5 text-danger border-danger/20'
-    }`}>
-      {status === 'ACTIVE' ? 'Đang hoạt động' : 'Tài khoản khoá'}
-    </span>
-  );
-}
-
-/* --- MODALS --- */
-
 function CreateNhanVienModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+  const { showToast } = useToast();
   const [form, setForm] = useState<CreateNhanVienRequest>(EMPTY_CREATE);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -269,8 +276,8 @@ function CreateNhanVienModal({ onClose, onSaved }: { onClose: () => void; onSave
     setSaving(true);
     try {
       await createNhanVien(form);
+      showToast("Đã tạo tài khoản nhân sự thành công!");
       onSaved();
-      onClose();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Tạo nhân viên thất bại.");
     } finally {
@@ -279,58 +286,104 @@ function CreateNhanVienModal({ onClose, onSaved }: { onClose: () => void; onSave
   }
 
   return (
-    <Modal title="Thiết lập Nhân sự mới" onClose={onClose}>
-      <form onSubmit={handleSubmit} className="space-y-8 pt-6">
-        {error && <div className="p-4 bg-danger/10 border border-danger/20 rounded-sm text-danger text-xs italic flex items-center gap-3"><AlertCircle size={14} /> {error}</div>}
-        
-        <div className="space-y-2">
-           <label className="text-[10px] font-bold text-navy uppercase tracking-widest ml-1">Họ tên nhân sự</label>
-           <div className="relative">
-              <input className="w-full bg-gray-50 border border-gray-100 p-3 pl-10 rounded-sm text-sm focus:outline-none focus:border-gold font-serif text-lg" placeholder="Nhập tên đầy đủ..." value={form.hoTen} onChange={(e) => setForm({ ...form, hoTen: e.target.value })} required />
-              <User className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-300" size={16} />
-           </div>
+    <Modal title="Thêm nhân sự mới" onClose={onClose}>
+      <form onSubmit={handleSubmit} className="space-y-4">
+        {error && (
+          <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-700 text-xs flex items-center gap-2">
+            <AlertCircle size={15} /> {error}
+          </div>
+        )}
+        <div className="space-y-1.5">
+          <label className="block text-xs font-semibold text-slate-700">Họ và tên *</label>
+          <input
+            className="input-field"
+            placeholder="Nguyễn Văn B"
+            value={form.hoTen}
+            onChange={(e) => setForm({ ...form, hoTen: e.target.value })}
+            required
+          />
         </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-           <div className="space-y-2">
-              <label className="text-[10px] font-bold text-navy uppercase tracking-widest ml-1">Email định danh</label>
-              <input type="email" className="w-full bg-gray-50 border border-gray-100 p-3 rounded-sm text-sm focus:outline-none focus:border-gold" placeholder="name@hotel.com" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required />
-           </div>
-           <div className="space-y-2">
-              <label className="text-[10px] font-bold text-navy uppercase tracking-widest ml-1">Mật khẩu tạm thời</label>
-              <input type="password" className="w-full bg-gray-50 border border-gray-100 p-3 rounded-sm text-sm focus:outline-none focus:border-gold" placeholder="Tối thiểu 6 ký tự" minLength={6} value={form.matKhau} onChange={(e) => setForm({ ...form, matKhau: e.target.value })} required />
-           </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="space-y-1.5">
+            <label className="block text-xs font-semibold text-slate-700">Email đăng nhập *</label>
+            <input
+              type="email"
+              className="input-field"
+              placeholder="letan2@qlks.com"
+              value={form.email}
+              onChange={(e) => setForm({ ...form, email: e.target.value })}
+              required
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label className="block text-xs font-semibold text-slate-700">Mật khẩu khởi tạo *</label>
+            <input
+              type="password"
+              minLength={6}
+              className="input-field"
+              placeholder="Tối thiểu 6 ký tự"
+              value={form.matKhau}
+              onChange={(e) => setForm({ ...form, matKhau: e.target.value })}
+              required
+            />
+          </div>
         </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="space-y-2">
-            <label className="text-[10px] font-bold text-navy uppercase tracking-widest ml-1 text-gold">Vai trò hệ thống</label>
-            <select className="w-full bg-gray-50 border border-gray-100 p-3 rounded-sm text-sm focus:outline-none focus:border-gold font-medium" value={form.vaiTro} onChange={(e) => setForm({ ...form, vaiTro: e.target.value as "LETAN" | "ADMIN" })}>
-              <option value="LETAN">Nhân viên Lễ tân (Front Desk)</option>
-              <option value="ADMIN">Quản trị viên (Executive)</option>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="space-y-1.5">
+            <label className="block text-xs font-semibold text-slate-700">Vai trò hệ thống *</label>
+            <select
+              className="input-field"
+              value={form.vaiTro}
+              onChange={(e) => setForm({ ...form, vaiTro: e.target.value as "LETAN" | "ADMIN" })}
+            >
+              <option value="LETAN">Lễ tân</option>
+              <option value="ADMIN">Quản trị viên</option>
             </select>
           </div>
-          <div className="space-y-2">
-            <label className="text-[10px] font-bold text-navy uppercase tracking-widest ml-1">Số điện thoại</label>
-            <input className="w-full bg-gray-50 border border-gray-100 p-3 rounded-sm text-sm focus:outline-none focus:border-gold" placeholder="09xx xxx xxx" value={form.soDienThoai} onChange={(e) => setForm({ ...form, soDienThoai: e.target.value })} />
+          <div className="space-y-1.5">
+            <label className="block text-xs font-semibold text-slate-700">Số điện thoại *</label>
+            <input
+              className="input-field"
+              placeholder="0912345678"
+              value={form.soDienThoai}
+              onChange={(e) => setForm({ ...form, soDienThoai: e.target.value })}
+              required
+            />
           </div>
         </div>
-
-        <div className="space-y-2">
-          <label className="text-[10px] font-bold text-navy uppercase tracking-widest ml-1">Chức vụ công tác</label>
-          <input className="w-full bg-gray-50 border border-gray-100 p-3 rounded-sm text-sm focus:outline-none focus:border-gold" placeholder="Vd: Quản lý sảnh, Lễ tân ca tối..." value={form.chucVu} onChange={(e) => setForm({ ...form, chucVu: e.target.value })} />
+        <div className="space-y-1.5">
+          <label className="block text-xs font-semibold text-slate-700">Chức vụ</label>
+          <input
+            className="input-field"
+            placeholder="Vd: Lễ tân ca sáng"
+            value={form.chucVu}
+            onChange={(e) => setForm({ ...form, chucVu: e.target.value })}
+          />
         </div>
-
-        <button className="w-full bg-navy text-white font-bold py-5 rounded-sm hover:bg-gold hover:text-navy transition-all uppercase tracking-widest text-[10px] shadow-2xl shadow-navy/20 active:scale-95 flex items-center justify-center gap-3" type="submit" disabled={saving}>
-          {saving && <Loader2 className="animate-spin" size={14} />}
-          {saving ? "Đang xử lý hồ sơ..." : "Khởi tạo tài khoản nhân sự"}
-        </button>
+        <div className="flex justify-end gap-2.5 pt-2">
+          <button type="button" onClick={onClose} className="btn-secondary">
+            Huỷ
+          </button>
+          <button type="submit" disabled={saving} className="btn-primary">
+            {saving && <Loader2 size={15} className="animate-spin" />}
+            Tạo tài khoản
+          </button>
+        </div>
       </form>
     </Modal>
   );
 }
 
-function EditNhanVienModal({ nv, onClose, onSaved }: { nv: NhanVien; onClose: () => void; onSaved: () => void }) {
+function EditNhanVienModal({
+  nv,
+  onClose,
+  onSaved,
+}: {
+  nv: NhanVien;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const { showToast } = useToast();
   const [form, setForm] = useState<UpdateNhanVienRequest>({
     hoTen: nv.hoTen,
     soDienThoai: nv.soDienThoai || "",
@@ -345,8 +398,8 @@ function EditNhanVienModal({ nv, onClose, onSaved }: { nv: NhanVien; onClose: ()
     setSaving(true);
     try {
       await updateNhanVien(nv.maNV, form);
+      showToast("Đã cập nhật thông tin nhân sự!");
       onSaved();
-      onClose();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Cập nhật thất bại.");
     } finally {
@@ -355,31 +408,49 @@ function EditNhanVienModal({ nv, onClose, onSaved }: { nv: NhanVien; onClose: ()
   }
 
   return (
-    <Modal title={`Hồ sơ Nhân sự: ${nv.email}`} onClose={onClose}>
-      <form onSubmit={handleSubmit} className="space-y-8 pt-6">
-        {error && <div className="p-4 bg-danger/10 border border-danger/20 rounded-sm text-danger text-xs italic flex items-center gap-3"><AlertCircle size={14} /> {error}</div>}
-        
-        <div className="space-y-2">
-          <label className="text-[10px] font-bold text-navy uppercase tracking-widest ml-1">Họ tên nhân viên</label>
-          <input className="w-full bg-gray-50 border border-gray-100 p-3 rounded-sm text-sm focus:outline-none focus:border-gold font-serif text-lg font-bold text-navy" value={form.hoTen} onChange={(e) => setForm({ ...form, hoTen: e.target.value })} required />
+    <Modal title={`Chỉnh sửa nhân sự: ${nv.email}`} onClose={onClose}>
+      <form onSubmit={handleSubmit} className="space-y-4">
+        {error && (
+          <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-700 text-xs flex items-center gap-2">
+            <AlertCircle size={15} /> {error}
+          </div>
+        )}
+        <div className="space-y-1.5">
+          <label className="block text-xs font-semibold text-slate-700">Họ và tên *</label>
+          <input
+            className="input-field"
+            value={form.hoTen}
+            onChange={(e) => setForm({ ...form, hoTen: e.target.value })}
+            required
+          />
         </div>
-        
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-           <div className="space-y-2">
-              <label className="text-[10px] font-bold text-navy uppercase tracking-widest ml-1">Số điện thoại liên hệ</label>
-              <input className="w-full bg-gray-50 border border-gray-100 p-3 rounded-sm text-sm focus:outline-none focus:border-gold font-medium" placeholder="0xxxxxxxxx" value={form.soDienThoai} onChange={(e) => setForm({ ...form, soDienThoai: e.target.value })} />
-           </div>
-           <div className="space-y-2">
-              <label className="text-[10px] font-bold text-navy uppercase tracking-widest ml-1">Chức vụ hiện tại</label>
-              <input className="w-full bg-gray-50 border border-gray-100 p-3 rounded-sm text-sm focus:outline-none focus:border-gold font-medium" value={form.chucVu} onChange={(e) => setForm({ ...form, chucVu: e.target.value })} />
-           </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="space-y-1.5">
+            <label className="block text-xs font-semibold text-slate-700">Số điện thoại *</label>
+            <input
+              className="input-field"
+              value={form.soDienThoai}
+              onChange={(e) => setForm({ ...form, soDienThoai: e.target.value })}
+              required
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label className="block text-xs font-semibold text-slate-700">Chức vụ</label>
+            <input
+              className="input-field"
+              value={form.chucVu}
+              onChange={(e) => setForm({ ...form, chucVu: e.target.value })}
+            />
+          </div>
         </div>
-
-        <div className="pt-6 border-t border-gray-50">
-           <button className="w-full bg-navy text-white font-bold py-5 rounded-sm hover:bg-gold hover:text-navy transition-all uppercase tracking-widest text-[10px] shadow-xl shadow-navy/20 active:scale-95 flex items-center justify-center gap-3" type="submit" disabled={saving}>
-             {saving && <Loader2 className="animate-spin" size={14} />}
-             {saving ? "Đang lưu thay đổi..." : "Cập nhật hồ sơ nhân sự"}
-           </button>
+        <div className="flex justify-end gap-2.5 pt-2">
+          <button type="button" onClick={onClose} className="btn-secondary">
+            Huỷ
+          </button>
+          <button type="submit" disabled={saving} className="btn-primary">
+            {saving && <Loader2 size={15} className="animate-spin" />}
+            Lưu thay đổi
+          </button>
         </div>
       </form>
     </Modal>

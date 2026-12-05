@@ -68,10 +68,11 @@ public class SecurityConfig {
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/api/auth/login", "/api/auth/register").permitAll()
-                        .requestMatchers("/api/phong/tim-kiem/**", "/api/phong/xem/**").permitAll()
+                        .requestMatchers("/api/health", "/api/metrics").permitAll()
+                        .requestMatchers("/api/phong/**").permitAll()
                         .requestMatchers("/api/khach-hang/**").hasRole("KHACHHANG")
                         .requestMatchers("/api/le-tan/**").hasAnyRole("LETAN", "ADMIN")
-                .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                        .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated()
                 )
                 .exceptionHandling(ex -> ex

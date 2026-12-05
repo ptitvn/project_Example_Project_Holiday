@@ -3,7 +3,9 @@ package com.example.qlksbackend.controller;
 import com.example.qlksbackend.dto.ApiResponse;
 import com.example.qlksbackend.dto.DatPhongOnlineRequest;
 import com.example.qlksbackend.dto.DatPhongResponse;
+import com.example.qlksbackend.dto.HoaDonChiTietResponse;
 import com.example.qlksbackend.service.DatPhongService;
+import com.example.qlksbackend.service.HoaDonService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
@@ -22,6 +24,7 @@ import java.util.List;
 public class KhachHangDatPhongController {
 
     private final DatPhongService datPhongService;
+    private final HoaDonService hoaDonService;
 
     @PostMapping
     public ApiResponse<DatPhongResponse> datPhong(Authentication authentication,
@@ -39,5 +42,11 @@ public class KhachHangDatPhongController {
     public ApiResponse<Void> huyDon(Authentication authentication, @PathVariable Long maDatPhong) {
         datPhongService.huyDonCuaKhachHang(authentication.getName(), maDatPhong);
         return ApiResponse.ok("Da huy don dat phong.", "MSG01", null);
+    }
+
+    @GetMapping("/{maDatPhong}/hoa-don")
+    public ApiResponse<HoaDonChiTietResponse> xemHoaDonCuaToi(Authentication authentication,
+                                                              @PathVariable Long maDatPhong) {
+        return ApiResponse.ok(hoaDonService.layHoaDonChiTietCuaKhachHang(authentication.getName(), maDatPhong));
     }
 }

@@ -1,0 +1,38 @@
+groups:
+  - name: royal-hotel-alerts
+    rules:
+      - alert: BackendServiceDown
+        expr: up{job="qlks-backend"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Royal Hotel Backend is DOWN"
+          description: "Prometheus cannot scrape qlks-backend (/api/metrics) for more than 1 minute."
+
+      - alert: MySQLDatabaseDisconnected
+        expr: qlks_database_up == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "MySQL Database connection lost"
+          description: "qlks-backend reported MySQL database connectivity failure."
+
+      - alert: HighJvmHeapUsage
+        expr: (qlks_jvm_memory_used_bytes / qlks_jvm_memory_max_bytes) > 0.85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High JVM heap usage (>85%)"
+          description: "JVM heap memory usage on qlks-backend exceeded 85% for 5 minutes."
+
+      - alert: PendingOnlineBookingsBacklog
+        expr: qlks_bookings_pending > 10
+        for: 15m
+        labels:
+          severity: info
+        annotations:
+          summary: "More than 10 online bookings awaiting approval"
+          description: "Front desk has >10 pending online reservations waiting for confirmation."

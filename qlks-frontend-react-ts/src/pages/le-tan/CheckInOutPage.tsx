@@ -1,53 +1,104 @@
-import { useEffect, useState, useMemo } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useSearchParams } from "react-router-dom";
 import DashboardLayout from "../../components/DashboardLayout";
-import { listAllDatPhong, checkInBooking, getCheckOutSummary, confirmCheckOut } from "../../api/leTanApi";
-import type { DatPhongResponse, HoaDon } from "../../types/auth";
-import { 
-  Search, 
-  Key, 
-  LogOut, 
-  Phone, 
-  Printer, 
-  Loader2,
-  FileText,
-  CreditCard,
-  Banknote,
-  DollarSign,
-  ArrowRight,
-  Sparkles,
-  Zap
-} from "lucide-react";
 import Modal from "../../components/Modal";
+import FolioModal, { formatVND } from "../../components/FolioModal";
+import { useToast } from "../../components/Toast";
+import { ApiClientError } from "../../api/client";
+import {
+  checkInBooking,
+  confirmCheckOut,
+  doiPhong,
+  getCheckOutSummary,
+  getHoaDonChiTietTheoDatPhong,
+  giaHanLuuTru,
+  kiemTraMaKhuyenMai,
+  listAllDatPhong,
+  listDichVuChoLeTan,
+  listDichVuDaDung,
+  listKhuyenMaiActive,
+  listPhongSoDo,
+  themDichVuPhong,
+  xoaDichVuDaDung,
+} from "../../api/leTanApi";
+import type {
+  CheckOutSummary,
+  DatPhongDichVuItem,
+  DatPhongResponse,
+  DichVu,
+  HoaDon,
+  KhuyenMai,
+  Phong,
+} from "../../types/auth";
+import {
+  ArrowLeftRight,
+  Banknote,
+  CalendarPlus,
+  CreditCard,
+  FileText,
+  HandPlatter,
+  KeyRound,
+  Loader2,
+  LogOut,
+  Phone,
+  Plus,
+  Receipt,
+  Search,
+  TicketPercent,
+  Trash2,
+} from "lucide-react";
 
-/**
- * CheckInOutPage handles the receptionist's core operations:
- * - Managing arrivals (Check-in)
- * - Managing departures (Check-out)
- * - Generating and printing/downloading invoices
- */
+type TabType = "IN_HOUSE" | "ARRIVALS" | "HISTORY";
+
+function toLocalInput(iso: string): string {
+  const d = new Date(iso);
+  const pad = (n: number) => n.toString().padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 export default function CheckInOutPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { showToast } = useToast();
+
   const [bookings, setBookings] = useState<DatPhongResponse[]>([]);
   const [loading, setLoading] = useState(true);
+  const [tab, setTab] = useState<TabType>("IN_HOUSE");
   const [searchTerm, setSearchTerm] = useState("");
-  const [filterType, setFilterType] = useState<"ARRIVALS" | "DEPARTURES">("ARRIVALS");
-  
-  // State for Check-in/Check-out processes
-  const [selectedBooking, setSelectedBooking] = useState<DatPhongResponse | null>(null);
-  const [showCheckInModal, setShowCheckInModal] = useState(false);
-  const [showCheckOutModal, setShowCheckOutModal] = useState(false);
-  const [summary, setSummary] = useState<any>(null);
-  const [discount, setGiamGia] = useState(0);
-  const [paymentMethod, setPaymentMethod] = useState("TIEN_MAT");
-  const [invoice, setInvoice] = useState<HoaDon | null>(null);
+
+  // Modals state
+  const [checkInTarget, setCheckInTarget] = useState<DatPhongResponse | null>(null);
+  const [serviceTarget, setServiceTarget] = useState<DatPhongResponse | null>(null);
+  const [moveTarget, setMoveTarget] = useState<DatPhongResponse | null>(null);
+  const [extendTarget, setExtendTarget] = useState<DatPhongResponse | null>(null);
+  const [checkOutTarget, setCheckOutTarget] = useState<DatPhongResponse | null>(null);
+  const [invoiceModal, setInvoiceModal] = useState<HoaDon | null>(null);
 
   async function loadBookings() {
     setLoading(true);
     try {
       const data = await listAllDatPhong();
       setBookings(data);
-    } catch (err) {
-      console.error(err);
+
+      const focusId = Number(searchParams.get("maDatPhong"));
+      if (focusId) {
+        const found = data.find((b) => b.maDatPhong === focusId);
+        if (found) {
+          setSearchTerm(found.phong.soPhong);
+          if (found.trangThai === "DA_XAC_NHAN") setTab("ARRIVALS");
+          else if (found.trangThai === "DA_CHECKIN") setTab("IN_HOUSE");
+          else if (found.trangThai === "DA_CHECKOUT") setTab("HISTORY");
+        }
+        setSearchParams({}, { replace: true });
+      } else {
+        // Neu chua co khach dang luu tru nhung co khach sap den -> tu chuyen qua tab Nhan phong
+        const inHouseCount = data.filter((b) => b.trangThai === "DA_CHECKIN").length;
+        const arrivalCount = data.filter((b) => b.trangThai === "DA_XAC_NHAN").length;
+        if (inHouseCount === 0 && arrivalCount > 0) {
+          setTab("ARRIVALS");
+        }
+      }
+    } catch {
+      showToast("Không tải được danh sách nghiệp vụ.", "error");
     } finally {
       setLoading(false);
     }
@@ -55,498 +106,962 @@ export default function CheckInOutPage() {
 
   useEffect(() => {
     loadBookings();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const counts = useMemo(
+    () => ({
+      IN_HOUSE: bookings.filter((b) => b.trangThai === "DA_CHECKIN").length,
+      ARRIVALS: bookings.filter((b) => b.trangThai === "DA_XAC_NHAN").length,
+      HISTORY: bookings.filter((b) => b.trangThai === "DA_CHECKOUT").length,
+    }),
+    [bookings]
+  );
+
   const filtered = useMemo(() => {
-    return bookings.filter(b => {
-      const matchesSearch = b.tenKhach.toLowerCase().includes(searchTerm.toLowerCase()) || 
-                           b.soDienThoaiKhach.includes(searchTerm) || 
-                           b.phong.soPhong.includes(searchTerm);
-      
-      if (filterType === "ARRIVALS") {
-        // Arrivals: chi hien don DA duoc duyet (DA_XAC_NHAN). Don CHO_XAC_NHAN
-        // phai duoc duyet o man hinh Duyet dat phong truoc, khong hien o day
-        // de tranh nham lan la da san sang nhan phong.
-        return matchesSearch && b.trangThai === "DA_XAC_NHAN";
-      } else {
-        // Departures: currently staying guests
-        return matchesSearch && b.trangThai === "DA_CHECKIN";
-      }
+    const kw = searchTerm.trim().toLowerCase();
+    return bookings.filter((b) => {
+      if (tab === "IN_HOUSE" && b.trangThai !== "DA_CHECKIN") return false;
+      if (tab === "ARRIVALS" && b.trangThai !== "DA_XAC_NHAN") return false;
+      if (tab === "HISTORY" && b.trangThai !== "DA_CHECKOUT") return false;
+
+      if (!kw) return true;
+      return (
+        b.tenKhach.toLowerCase().includes(kw) ||
+        b.soDienThoaiKhach.includes(kw) ||
+        b.phong.soPhong.toLowerCase().includes(kw) ||
+        String(b.maDatPhong).includes(kw)
+      );
     });
-  }, [bookings, searchTerm, filterType]);
+  }, [bookings, tab, searchTerm]);
 
-  async function handleCheckIn() {
-    if (!selectedBooking) return;
+  async function handleViewPastInvoice(maDatPhong: number) {
     try {
-      await checkInBooking(selectedBooking.maDatPhong);
-      setShowCheckInModal(false);
-      setSelectedBooking(null);
-      loadBookings();
+      const hd = await getHoaDonChiTietTheoDatPhong(maDatPhong);
+      setInvoiceModal(hd);
     } catch (err) {
-      alert("Lỗi check-in!");
+      showToast(err instanceof ApiClientError ? err.message : "Không tìm thấy hoá đơn cho đơn này.", "error");
     }
   }
-
-  async function handleOpenCheckOut(booking: DatPhongResponse) {
-    setSelectedBooking(booking);
-    try {
-      // Fetch calculation from server
-      const data = await getCheckOutSummary(booking.maDatPhong);
-      setSummary(data);
-      setShowCheckOutModal(true);
-    } catch (err) {
-      alert("Không thể tải thông tin thanh toán!");
-    }
-  }
-
-  async function handleConfirmCheckOut() {
-    if (!selectedBooking) return;
-    try {
-      const result = await confirmCheckOut(selectedBooking.maDatPhong, { 
-        hinhThucThanhToan: paymentMethod, 
-        giamGia: discount 
-      });
-      setInvoice(result);
-      setShowCheckOutModal(false);
-      loadBookings();
-    } catch (err) {
-      alert("Lỗi check-out!");
-    }
-  }
-
-  const formatVND = (val: number) => 
-    new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" }).format(val);
 
   return (
-    <DashboardLayout title="Điều phối Vận hành & Thanh toán">
-      <div className="space-y-10 pb-24">
-        {/* Editorial Action Bar */}
-        <header className="flex flex-col xl:flex-row xl:items-center justify-between gap-8 animate-in fade-in slide-in-from-top-4 duration-700">
-          <div className="flex items-center gap-6 bg-white p-2 rounded-full shadow-luxury border border-gray-100 max-w-2xl w-full">
-            <div className="flex bg-navy p-1 rounded-full shrink-0">
-              <button 
-                onClick={() => setFilterType("ARRIVALS")}
-                className={`px-8 py-2.5 rounded-full text-[10px] font-bold uppercase tracking-[0.2em] transition-all ${filterType === 'ARRIVALS' ? 'bg-gold text-navy shadow-lg' : 'text-white/40 hover:text-white'}`}
-              >
-                Nhận phòng
-              </button>
-              <button 
-                onClick={() => setFilterType("DEPARTURES")}
-                className={`px-8 py-2.5 rounded-full text-[10px] font-bold uppercase tracking-[0.2em] transition-all ${filterType === 'DEPARTURES' ? 'bg-gold text-navy shadow-lg' : 'text-white/40 hover:text-white'}`}
-              >
-                Trả phòng
-              </button>
-            </div>
-            <div className="relative flex-1 pr-6">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gold" size={18} />
-              <input 
-                type="text" 
-                placeholder="Tìm kiếm khách hàng, phòng hoặc số điện thoại..." 
-                className="w-full pl-10 py-2 bg-transparent text-sm font-medium text-navy placeholder:text-gray-300 focus:outline-none"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-              />
-            </div>
-          </div>
-          
-          <div className="flex items-center gap-4">
-             <div className="px-6 py-3 bg-gold/5 border border-gold/20 rounded-sm flex items-center gap-3">
-                <Sparkles size={16} className="text-gold" />
-                <span className="text-[10px] font-bold text-navy uppercase tracking-widest whitespace-nowrap">
-                   Hệ thống trực tuyến • {filtered.length} Yêu cầu
-                </span>
-             </div>
-          </div>
-        </header>
+    <DashboardLayout
+      title="Check-in / Check-out & Dịch vụ phòng"
+      subtitle="Quản lý khách đang lưu trú, gọi dịch vụ đi kèm, đổi phòng, gia hạn và quyết toán hoá đơn"
+    >
+      <div className="space-y-6">
+        {/* Top Toolbar */}
+        <div className="card-surface p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={() => setTab("IN_HOUSE")}
+              className={`px-4 py-2 rounded-lg text-xs font-semibold transition-all flex items-center gap-2 ${
+                tab === "IN_HOUSE"
+                  ? "bg-navy text-white shadow-xs"
+                  : "bg-slate-100 text-slate-600 hover:bg-slate-200/70"
+              }`}
+            >
+              Đang lưu trú
+              <span className={`px-2 py-0.5 rounded-full text-[11px] ${tab === "IN_HOUSE" ? "bg-gold text-navy font-bold" : "bg-white text-slate-700"}`}>
+                {counts.IN_HOUSE}
+              </span>
+            </button>
 
-        {/* Operational Grid */}
+            <button
+              onClick={() => setTab("ARRIVALS")}
+              className={`px-4 py-2 rounded-lg text-xs font-semibold transition-all flex items-center gap-2 ${
+                tab === "ARRIVALS"
+                  ? "bg-navy text-white shadow-xs"
+                  : "bg-slate-100 text-slate-600 hover:bg-slate-200/70"
+              }`}
+            >
+              Chờ nhận phòng (Check-in)
+              <span className={`px-2 py-0.5 rounded-full text-[11px] ${tab === "ARRIVALS" ? "bg-gold text-navy font-bold" : "bg-white text-slate-700"}`}>
+                {counts.ARRIVALS}
+              </span>
+            </button>
+
+            <button
+              onClick={() => setTab("HISTORY")}
+              className={`px-4 py-2 rounded-lg text-xs font-semibold transition-all flex items-center gap-2 ${
+                tab === "HISTORY"
+                  ? "bg-navy text-white shadow-xs"
+                  : "bg-slate-100 text-slate-600 hover:bg-slate-200/70"
+              }`}
+            >
+              Đã trả phòng
+              <span className={`px-2 py-0.5 rounded-full text-[11px] ${tab === "HISTORY" ? "bg-gold text-navy font-bold" : "bg-white text-slate-700"}`}>
+                {counts.HISTORY}
+              </span>
+            </button>
+          </div>
+
+          <div className="relative w-full lg:w-80">
+            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              placeholder="Tìm số phòng, tên khách, SĐT..."
+              className="input-field pl-9 py-2"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+            />
+          </div>
+        </div>
+
+        {/* Cards List */}
         {loading ? (
-          <div className="py-32 flex flex-col items-center justify-center gap-6 text-gray-200">
-             <Loader2 className="animate-spin" size={48} strokeWidth={1} />
-             <p className="font-serif italic text-xl tracking-widest uppercase">Đang truy xuất dữ liệu...</p>
+          <div className="py-20 flex flex-col items-center justify-center gap-3 text-slate-400">
+            <Loader2 className="animate-spin" size={32} />
+            <p className="text-sm">Đang tải danh sách...</p>
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="card-surface py-16 text-center space-y-2">
+            <p className="text-sm font-medium text-slate-500">
+              {tab === "IN_HOUSE"
+                ? "Hiện chưa có phòng nào đang có khách lưu trú."
+                : tab === "ARRIVALS"
+                ? "Không có đơn nào đang chờ nhận phòng (Lưu ý: đơn đặt online cần được duyệt tại mục Duyệt đơn trước)."
+                : "Chưa có lịch sử trả phòng phù hợp."}
+            </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-            {filtered.map((b, idx) => (
-              <div key={b.maDatPhong} className="animate-in fade-in slide-in-from-bottom-8 fill-mode-both" style={{ animationDelay: `${idx * 50}ms` }}>
-                <BookingCard 
-                  booking={b} 
-                  onAction={() => {
-                    if (b.trangThai === "DA_CHECKIN") handleOpenCheckOut(b);
-                    else { setSelectedBooking(b); setShowCheckInModal(true); }
-                  }}
-                />
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+            {filtered.map((b) => (
+              <div key={b.maDatPhong} className="card-surface p-5 flex flex-col justify-between gap-4 hover:shadow-md transition-shadow">
+                <div className="space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <span
+                        className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-semibold mb-1.5 ${
+                          b.trangThai === "DA_CHECKIN"
+                            ? "bg-rose-50 text-rose-700 border border-rose-200"
+                            : b.trangThai === "DA_XAC_NHAN"
+                            ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                            : "bg-slate-100 text-slate-600"
+                        }`}
+                      >
+                        {b.trangThai === "DA_CHECKIN"
+                          ? "Đang lưu trú"
+                          : b.trangThai === "DA_XAC_NHAN"
+                          ? "Sẵn sàng Check-in"
+                          : "Đã Check-out"}
+                      </span>
+                      <h3 className="text-lg font-bold text-navy leading-snug">{b.tenKhach}</h3>
+                      <p className="text-xs text-slate-500 flex items-center gap-1.5 mt-0.5">
+                        <Phone size={12} /> {b.soDienThoaiKhach} • Mã #{b.maDatPhong}
+                      </p>
+                    </div>
+
+                    <div className="px-3 py-2 rounded-xl bg-navy text-white text-center shrink-0">
+                      <span className="text-[10px] text-gold block leading-none">Phòng</span>
+                      <span className="text-lg font-bold leading-tight">{b.phong.soPhong}</span>
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 text-xs space-y-1.5">
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Hạng phòng:</span>
+                      <strong className="text-navy">{b.phong.loaiPhong.tenLoaiPhong}</strong>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Hình thức:</span>
+                      <span className="font-medium text-slate-700">
+                        {b.hinhThucThue === "THEO_GIO" ? "Thuê theo giờ" : "Thuê theo ngày"}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Nhận dự kiến:</span>
+                      <span className="font-medium text-slate-700">
+                        {new Date(b.ngayGioNhanDuKien).toLocaleString("vi-VN", {
+                          day: "2-digit",
+                          month: "2-digit",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Trả dự kiến:</span>
+                      <span className="font-medium text-slate-700">
+                        {new Date(b.ngayGioTraDuKien).toLocaleString("vi-VN", {
+                          day: "2-digit",
+                          month: "2-digit",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </span>
+                    </div>
+                    {b.ghiChu && (
+                      <p className="text-[11px] text-slate-500 pt-1 border-t border-slate-200/70 truncate" title={b.ghiChu}>
+                        Ghi chú: {b.ghiChu}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Actions by Tab */}
+                {b.trangThai === "DA_CHECKIN" && (
+                  <div className="space-y-2 pt-1">
+                    <div className="grid grid-cols-3 gap-2">
+                      <button
+                        onClick={() => setServiceTarget(b)}
+                        className="btn-secondary py-2 px-2 text-xs"
+                        title="Ghi nhận dịch vụ ăn uống, giặt ủi, mini-bar..."
+                      >
+                        <HandPlatter size={14} className="text-gold-hover" /> Dịch vụ
+                      </button>
+                      <button
+                        onClick={() => setMoveTarget(b)}
+                        className="btn-secondary py-2 px-2 text-xs"
+                        title="Chuyển khách sang phòng trống khác"
+                      >
+                        <ArrowLeftRight size={14} className="text-blue-600" /> Đổi phòng
+                      </button>
+                      <button
+                        onClick={() => setExtendTarget(b)}
+                        className="btn-secondary py-2 px-2 text-xs"
+                        title="Gia hạn thêm giờ hoặc ngày ở"
+                      >
+                        <CalendarPlus size={14} className="text-emerald-600" /> Gia hạn
+                      </button>
+                    </div>
+                    <button
+                      onClick={() => setCheckOutTarget(b)}
+                      className="btn-primary w-full py-2.5"
+                    >
+                      <LogOut size={15} /> Quyết toán & Check-out
+                    </button>
+                  </div>
+                )}
+
+                {b.trangThai === "DA_XAC_NHAN" && (
+                  <div className="flex gap-2 pt-1">
+                    <button
+                      onClick={() => setMoveTarget(b)}
+                      className="btn-secondary py-2.5 px-3 text-xs"
+                      title="Đổi sang phòng khác trước khi nhận"
+                    >
+                      <ArrowLeftRight size={14} /> Đổi phòng
+                    </button>
+                    <button
+                      onClick={() => setCheckInTarget(b)}
+                      className="btn-primary flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700"
+                    >
+                      <KeyRound size={15} /> Nhận phòng (Check-in)
+                    </button>
+                  </div>
+                )}
+
+                {b.trangThai === "DA_CHECKOUT" && (
+                  <button
+                    onClick={() => handleViewPastInvoice(b.maDatPhong)}
+                    className="btn-secondary w-full py-2.5 text-xs"
+                  >
+                    <Receipt size={15} className="text-navy" /> Xem & In lại Hoá đơn
+                  </button>
+                )}
               </div>
             ))}
-            {filtered.length === 0 && (
-              <div className="col-span-full py-32 bg-white/40 border border-dashed border-gray-200 rounded-sm flex flex-col items-center justify-center gap-4">
-                 <div className="w-16 h-16 rounded-full bg-gray-50 flex items-center justify-center text-gray-200">
-                    <Search size={32} />
-                 </div>
-                 <p className="text-gray-400 font-serif italic text-lg">Không tìm thấy yêu cầu nào phù hợp trong danh mục này.</p>
-              </div>
-            )}
           </div>
         )}
-
-        {/* Check-in Modal */}
-        {showCheckInModal && (
-          <Modal 
-            onClose={() => setShowCheckInModal(false)} 
-            title="Xác nhận Giao phòng"
-          >
-            {selectedBooking && (
-              <div className="space-y-8">
-                 <div className="p-6 bg-navy text-white rounded-sm relative overflow-hidden group">
-                    <div className="absolute inset-0 opacity-5 diagonal-stripes" />
-                    <div className="relative z-10 space-y-4">
-                       <div className="flex justify-between items-end border-b border-white/10 pb-4">
-                          <div className="space-y-1">
-                             <span className="text-[9px] font-bold text-gold uppercase tracking-widest">Khách lưu trú</span>
-                             <h4 className="text-2xl font-serif">{selectedBooking.tenKhach}</h4>
-                          </div>
-                          <div className="text-right">
-                             <span className="text-[9px] font-bold text-gold uppercase tracking-widest block mb-1">Mã đặt</span>
-                             <span className="text-sm font-mono opacity-50">#{selectedBooking.maDatPhong}</span>
-                          </div>
-                       </div>
-                       <div className="grid grid-cols-2 gap-6 pt-2">
-                          <div className="space-y-1">
-                             <span className="text-[9px] font-bold text-white/30 uppercase tracking-widest block">Phòng</span>
-                             <span className="text-lg font-bold text-gold">{selectedBooking.phong.soPhong}</span>
-                          </div>
-                          <div className="space-y-1 text-right">
-                             <span className="text-[9px] font-bold text-white/30 uppercase tracking-widest block">Hạng phòng</span>
-                             <span className="text-sm font-medium">{selectedBooking.phong.loaiPhong.tenLoaiPhong}</span>
-                          </div>
-                       </div>
-                    </div>
-                 </div>
-                 
-                 <div className="flex items-start gap-4 p-4 bg-amber-50 border border-amber-100 rounded-sm">
-                    <Zap size={18} className="text-amber-500 shrink-0 mt-0.5" />
-                    <div className="space-y-1">
-                       <h6 className="text-[10px] font-bold text-amber-700 uppercase tracking-widest">Nghiệp vụ tiền sảnh</h6>
-                       <p className="text-xs text-amber-600 leading-relaxed italic">
-                         "Yêu cầu nhân viên đối chiếu thông tin định danh (CMND/CCCD/Hộ chiếu) và bàn giao thẻ từ/chìa khoá vật lý cho khách."
-                       </p>
-                    </div>
-                 </div>
-
-                 <div className="flex gap-4 pt-2">
-                    <button className="flex-1 btn-primary py-4 text-xs tracking-[0.2em]" onClick={handleCheckIn}>
-                      Xác nhận Check-in & Kích hoạt thẻ
-                    </button>
-                    <button className="px-8 py-4 border border-gray-200 rounded-sm text-xs font-bold uppercase tracking-widest hover:bg-gray-50 transition-all" onClick={() => setShowCheckInModal(false)}>Đóng</button>
-                 </div>
-              </div>
-            )}
-          </Modal>
-        )}
-
-        {/* Check-out Modal */}
-        {showCheckOutModal && (
-          <Modal 
-            onClose={() => setShowCheckOutModal(false)} 
-            title="Quyết toán & Trả phòng"
-          >
-            {selectedBooking && summary && (
-              <div className="space-y-10">
-                 <div className="space-y-6">
-                    <div className="flex items-center gap-3">
-                       <div className="h-px flex-1 bg-gold/20" />
-                       <h5 className="text-[10px] font-bold text-gold uppercase tracking-[0.3em] whitespace-nowrap">Chi tiết khoản thu</h5>
-                       <div className="h-px flex-1 bg-gold/20" />
-                    </div>
-                    
-                    <div className="space-y-4">
-                       <SummaryItem label="Tiền phòng (Tạm tính)" value={summary.tienPhong} />
-                       <SummaryItem label="Dịch vụ tiêu dùng" value={summary.tienDichVu} />
-                       <SummaryItem label="Thuế GTGT (10%)" value={summary.thue} isSub />
-                       <div className="h-px bg-gray-100 my-4" />
-                       <div className="flex justify-between items-center px-4 py-3 bg-navy text-white rounded-sm shadow-xl">
-                          <span className="text-xs font-bold uppercase tracking-widest text-gold">Thành tiền</span>
-                          <span className="text-2xl font-serif font-bold">
-                             {formatVND(summary.tongTien - discount)}
-                          </span>
-                       </div>
-                    </div>
-                 </div>
-                 
-                 <div className="space-y-6">
-                    <div className="flex items-center gap-3">
-                       <div className="h-px flex-1 bg-gold/20" />
-                       <h5 className="text-[10px] font-bold text-gold uppercase tracking-[0.3em] whitespace-nowrap">Xử lý thanh toán</h5>
-                       <div className="h-px flex-1 bg-gold/20" />
-                    </div>
-                    
-                    <div className="space-y-6">
-                       <div className="group/field">
-                          <label className="block text-[9px] font-bold text-gray-400 uppercase tracking-widest mb-2 group-focus-within/field:text-gold transition-colors">Chiết khấu / Giảm giá (VND)</label>
-                          <div className="relative">
-                             <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-200" size={16} />
-                             <input 
-                                type="number" 
-                                className="input-field pl-10 py-3 font-bold text-navy" 
-                                placeholder="0"
-                                value={discount}
-                                onChange={(e) => setGiamGia(Number(e.target.value))}
-                             />
-                          </div>
-                       </div>
-                       
-                       <div className="group/field">
-                          <label className="block text-[9px] font-bold text-gray-400 uppercase tracking-widest mb-2 group-focus-within/field:text-gold transition-colors">Phương thức quyết toán</label>
-                          <div className="grid grid-cols-3 gap-2">
-                             <PaymentToggle active={paymentMethod === 'TIEN_MAT'} onClick={() => setPaymentMethod('TIEN_MAT')} icon={<Banknote size={16} />} label="Tiền mặt" />
-                             <PaymentToggle active={paymentMethod === 'CHUYEN_KHOAN'} onClick={() => setPaymentMethod('CHUYEN_KHOAN')} icon={<FileText size={16} />} label="CK" />
-                             <PaymentToggle active={paymentMethod === 'THE'} onClick={() => setPaymentMethod('THE')} icon={<CreditCard size={16} />} label="Thẻ" />
-                          </div>
-                       </div>
-                    </div>
-                 </div>
-
-                 <div className="pt-6 border-t border-gray-100">
-                    <button 
-                      className="w-full btn-primary py-5 text-[11px] uppercase tracking-[0.3em] shadow-2xl shadow-navy/20 active:scale-[0.98] transition-all" 
-                      onClick={handleConfirmCheckOut}
-                    >
-                      Hoàn tất thanh toán & In Hoá đơn (Folio)
-                    </button>
-                 </div>
-              </div>
-            )}
-          </Modal>
-        )}
-
-        {/* The Folio (PDF-Like Invoice Overlay) */}
-        {invoice && createPortal(
-          <div className="fixed inset-0 z-[100] bg-navy/95 backdrop-blur-xl flex flex-col no-print">
-             {/* Folio Controls - Sticky Bar at Top */}
-             <div className="shrink-0 p-6 border-b border-white/10 flex justify-center gap-4 bg-navy/40 backdrop-blur-md animate-in slide-in-from-top-4 duration-500">
-                <button className="flex items-center gap-3 px-8 py-3 bg-gold text-navy rounded-full text-[10px] font-bold uppercase tracking-widest hover:bg-white transition-all shadow-xl active:scale-95" onClick={() => window.print()}>
-                  <Printer size={16} /> In Hoá đơn
-                </button>
-                <button className="flex items-center gap-3 px-8 py-3 bg-white/10 text-white border border-white/20 rounded-full text-[10px] font-bold uppercase tracking-widest hover:bg-white hover:text-navy transition-all active:scale-95" onClick={() => setInvoice(null)}>
-                  <LogOut size={16} /> Đóng Folio
-                </button>
-             </div>
-
-             <div className="flex-1 overflow-y-auto p-4 md:p-12 scrollbar-hidden">
-                <div className="flex items-center justify-center min-h-full">
-                   {/* Physical Paper Simulation */}
-                   <div className="bg-white max-w-3xl w-full p-8 md:p-12 shadow-2xl rounded-sm relative animate-in zoom-in-95 duration-700">
-                      <div className="space-y-12">
-                         {/* Letterhead */}
-                         <header className="text-center relative">
-                            <div className="h-px w-full bg-gold/30 mb-6" />
-                            <div className="space-y-4">
-                               <h1 className="text-4xl font-serif tracking-tighter uppercase text-navy">Royal <span className="text-gold">Hotel</span></h1>
-                               <div className="flex items-center justify-center gap-6">
-                                  <span className="h-px w-12 bg-gray-100" />
-                                  <p className="text-[9px] font-bold text-gray-400 uppercase tracking-[0.6em]">Management Folio • Invoice</p>
-                                  <span className="h-px w-12 bg-gray-100" />
-                               </div>
-                            </div>
-                            <div className="h-px w-full bg-gold/30 mt-6" />
-                         </header>
-                         
-                         {/* Folio Meta */}
-                         <div className="flex flex-col md:flex-row justify-between gap-8">
-                            <div className="space-y-4">
-                               <div className="space-y-1">
-                                  <h6 className="text-[9px] font-bold text-gold uppercase tracking-[0.3em]">Billed To</h6>
-                                  <p className="text-xl font-serif text-navy">{invoice.tenKhach}</p>
-                               </div>
-                               <div className="space-y-1">
-                                  <h6 className="text-[9px] font-bold text-gray-400 uppercase tracking-widest">Accomodation</h6>
-                                  <p className="text-xs font-medium text-navy">Room {invoice.soPhong} • {new Date(invoice.ngayCheckIn).toLocaleDateString('vi-VN')} - {new Date(invoice.ngayCheckOut).toLocaleDateString('vi-VN')}</p>
-                               </div>
-                            </div>
-                            <div className="md:text-right space-y-4">
-                               <div className="space-y-1">
-                                  <h6 className="text-[9px] font-bold text-gold uppercase tracking-[0.3em]">Invoice ID</h6>
-                                  <p className="text-xl font-serif text-navy">#RH-{invoice.maHoaDon.toString().padStart(6, '0')}</p>
-                               </div>
-                               <div className="space-y-1">
-                                  <h6 className="text-[9px] font-bold text-gray-400 uppercase tracking-widest">Issued Date</h6>
-                                  <p className="text-xs font-medium text-navy">{new Date(invoice.ngayTao).toLocaleString('vi-VN')}</p>
-                               </div>
-                            </div>
-                         </div>
-
-                         {/* Ledger Table */}
-                         <div className="relative">
-                            {/* Botanical Watermark */}
-                            <div className="absolute inset-0 flex items-center justify-center opacity-[0.03] pointer-events-none">
-                               <FileText size={300} strokeWidth={0.5} />
-                            </div>
-                            
-                            <table className="w-full text-xs relative z-10">
-                               <thead className="border-b border-navy/10 text-[9px] font-bold text-gray-400 uppercase tracking-[0.4em] text-left">
-                                  <tr>
-                                     <th className="py-4">Description of Services</th>
-                                     <th className="py-4 text-center">Qty</th>
-                                     <th className="py-4 text-right">Unit Price</th>
-                                     <th className="py-4 text-right">Total (VND)</th>
-                                  </tr>
-                               </thead>
-                               <tbody className="divide-y divide-gray-50">
-                                  {invoice.chiTiet.map((item, idx) => (
-                                    <tr key={idx} className="group/row">
-                                       <td className="py-4 font-medium text-navy">{item.tenNoiDung}</td>
-                                       <td className="py-4 text-center text-gray-400">{item.soLuong}</td>
-                                       <td className="py-4 text-right text-gray-400">{formatVND(item.donGia)}</td>
-                                       <td className="py-4 text-right font-bold text-navy group-hover/row:text-gold transition-colors">{formatVND(item.thanhTien)}</td>
-                                    </tr>
-                                  ))}
-                               </tbody>
-                            </table>
-                         </div>
-
-                         {/* Reconciliation */}
-                         <div className="flex justify-end pt-6">
-                            <div className="w-full md:w-72 space-y-3">
-                               <div className="flex justify-between text-[10px] text-gray-400 uppercase tracking-widest">
-                                  <span>Subtotal</span>
-                                  <span>{formatVND(invoice.tongTienPhong + invoice.tongTienDichVu)}</span>
-                               </div>
-                               <div className="flex justify-between text-[10px] text-danger uppercase tracking-widest">
-                                  <span>Discount Applied</span>
-                                  <span>-{formatVND(invoice.giamGia)}</span>
-                               </div>
-                               <div className="flex justify-between text-[10px] text-gray-400 uppercase tracking-widest">
-                                  <span>Taxes (VAT 10%)</span>
-                                  <span>{formatVND(invoice.thueVAT)}</span>
-                               </div>
-                               <div className="h-0.5 w-full bg-gold/10 my-3" />
-                               <div className="flex justify-between items-baseline pt-1">
-                                  <span className="text-[9px] font-bold text-navy uppercase tracking-[0.4em]">Grand Total</span>
-                                  <span className="text-2xl font-serif font-bold text-gold underline underline-offset-8 decoration-gold/20">
-                                     {formatVND(invoice.tongThanhToan)}
-                                  </span>
-                               </div>
-                               <div className="pt-6 flex justify-between items-center">
-                                  <span className="text-[7px] font-bold text-gray-300 uppercase tracking-widest italic">Payment via: {invoice.hinhThucThanhToan.replace('_', ' ')}</span>
-                                  <div className="px-2 py-0.5 border border-success/30 bg-success/5 rounded-full text-[7px] font-bold text-success uppercase tracking-widest">Paid In Full</div>
-                               </div>
-                            </div>
-                         </div>
-
-                         {/* Editorial Footer */}
-                         <footer className="pt-12 text-center space-y-4 opacity-30">
-                            <p className="text-[8px] text-navy uppercase tracking-[0.8em]">Thank you for choosing Royal Hotel Heritage</p>
-                            <div className="flex items-center justify-center gap-4">
-                               <div className="h-px w-16 bg-gray-200" />
-                               <span className="text-[7px] font-mono">DA LAT • VIETNAM</span>
-                               <div className="h-px w-16 bg-gray-200" />
-                            </div>
-                         </footer>
-                      </div>
-                   </div>
-                </div>
-             </div>
-          </div>,
-          document.body
-        )}
       </div>
+
+      {/* 1. Check-in Confirmation Modal */}
+      {checkInTarget && (
+        <CheckInConfirmModal
+          booking={checkInTarget}
+          onClose={() => setCheckInTarget(null)}
+          onDone={() => {
+            setCheckInTarget(null);
+            setTab("IN_HOUSE");
+            loadBookings();
+          }}
+        />
+      )}
+
+      {/* 2. Room Service Modal */}
+      {serviceTarget && (
+        <RoomServiceModal
+          booking={serviceTarget}
+          onClose={() => setServiceTarget(null)}
+        />
+      )}
+
+      {/* 3. Room Move Modal */}
+      {moveTarget && (
+        <RoomMoveModal
+          booking={moveTarget}
+          onClose={() => setMoveTarget(null)}
+          onDone={() => {
+            setMoveTarget(null);
+            loadBookings();
+          }}
+        />
+      )}
+
+      {/* 4. Extend Stay Modal */}
+      {extendTarget && (
+        <ExtendStayModal
+          booking={extendTarget}
+          onClose={() => setExtendTarget(null)}
+          onDone={() => {
+            setExtendTarget(null);
+            loadBookings();
+          }}
+        />
+      )}
+
+      {/* 5. Check-out & Promo Payment Modal */}
+      {checkOutTarget && (
+        <CheckOutPaymentModal
+          booking={checkOutTarget}
+          onClose={() => setCheckOutTarget(null)}
+          onCompleted={(hd) => {
+            setCheckOutTarget(null);
+            setInvoiceModal(hd);
+            loadBookings();
+          }}
+        />
+      )}
+
+      {/* 6. Printable Folio */}
+      {invoiceModal && (
+        <FolioModal invoice={invoiceModal} onClose={() => setInvoiceModal(null)} />
+      )}
     </DashboardLayout>
   );
 }
 
-function SummaryItem({ label, value, isSub = false }: { label: string, value: number, isSub?: boolean }) {
-  return (
-    <div className={`flex justify-between items-center ${isSub ? 'text-gray-400 pl-4 border-l border-gray-100' : 'text-navy font-medium'}`}>
-       <span className="text-xs uppercase tracking-widest">{label}</span>
-       <span className={`font-mono ${isSub ? 'text-xs' : 'text-sm font-bold'}`}>
-          {new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" }).format(value)}
-       </span>
-    </div>
-  );
-}
+/* ============================================================================
+ * SUB-MODALS
+ * ========================================================================== */
 
-function PaymentToggle({ active, onClick, icon, label }: { active: boolean, onClick: () => void, icon: React.ReactNode, label: string }) {
+function CheckInConfirmModal({
+  booking,
+  onClose,
+  onDone,
+}: {
+  booking: DatPhongResponse;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const { showToast } = useToast();
+  const [saving, setSaving] = useState(false);
+
+  async function handleConfirm() {
+    setSaving(true);
+    try {
+      await checkInBooking(booking.maDatPhong);
+      showToast(`Đã Check-in phòng ${booking.phong.soPhong} cho khách ${booking.tenKhach}!`);
+      onDone();
+    } catch (err) {
+      showToast(err instanceof ApiClientError ? err.message : "Lỗi khi Check-in.", "error");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
-    <button 
-      onClick={onClick}
-      className={`flex flex-col items-center justify-center gap-2 p-4 rounded-sm border transition-all duration-300 ${
-        active 
-          ? 'bg-gold/10 border-gold text-gold shadow-lg shadow-gold/5' 
-          : 'bg-white border-gray-100 text-gray-300 hover:border-gray-200 hover:text-gray-400'
-      }`}
+    <Modal
+      title={`Nhận phòng P.${booking.phong.soPhong}`}
+      subtitle={`Mã đặt phòng #${booking.maDatPhong}`}
+      onClose={onClose}
     >
-       {icon}
-       <span className="text-[8px] font-bold uppercase tracking-widest">{label}</span>
-    </button>
+      <div className="space-y-4">
+        <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-sm">
+          <div className="flex justify-between">
+            <span className="text-slate-500">Khách hàng:</span>
+            <strong className="text-navy">{booking.tenKhach}</strong>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-slate-500">Điện thoại:</span>
+            <span className="font-medium">{booking.soDienThoaiKhach}</span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-slate-500">Hạng phòng:</span>
+            <span className="font-medium">{booking.phong.loaiPhong.tenLoaiPhong}</span>
+          </div>
+        </div>
+
+        <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-3">
+          Lưu ý lễ tân: Kiểm tra giấy tờ tuỳ thân (CCCD/Hộ chiếu) và giao thẻ từ phòng <strong>{booking.phong.soPhong}</strong> cho khách. Thời gian tính tiền thực tế bắt đầu từ lúc bấm xác nhận.
+        </p>
+
+        <div className="flex justify-end gap-2.5 pt-2">
+          <button onClick={onClose} className="btn-secondary">
+            Đóng
+          </button>
+          <button disabled={saving} onClick={handleConfirm} className="btn-primary bg-emerald-600 hover:bg-emerald-700">
+            {saving ? <Loader2 size={16} className="animate-spin" /> : <KeyRound size={16} />}
+            Xác nhận Check-in
+          </button>
+        </div>
+      </div>
+    </Modal>
   );
 }
 
-function BookingCard({ booking, onAction }: { booking: DatPhongResponse, onAction: () => void }) {
-  const isCheckedIn = booking.trangThai === "DA_CHECKIN";
-  const checkInDate = new Date(booking.ngayGioNhanDuKien);
-  const checkOutDate = new Date(booking.ngayGioTraDuKien);
-  
+function RoomServiceModal({ booking, onClose }: { booking: DatPhongResponse; onClose: () => void }) {
+  const { showToast } = useToast();
+  const [catalog, setCatalog] = useState<DichVu[]>([]);
+  const [used, setUsed] = useState<DatPhongDichVuItem[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const [maDV, setMaDV] = useState<number>(0);
+  const [soLuong, setSoLuong] = useState<number>(1);
+  const [adding, setAdding] = useState(false);
+
+  async function load() {
+    setLoading(true);
+    try {
+      const [cat, items] = await Promise.all([
+        listDichVuChoLeTan(),
+        listDichVuDaDung(booking.maDatPhong),
+      ]);
+      setCatalog(cat);
+      setUsed(items);
+      if (cat.length > 0 && !maDV) setMaDV(cat[0].maDV);
+    } catch (err) {
+      showToast(err instanceof ApiClientError ? err.message : "Không tải được danh mục dịch vụ.", "error");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function handleAdd(e: FormEvent) {
+    e.preventDefault();
+    if (!maDV || soLuong < 1) return;
+    setAdding(true);
+    try {
+      await themDichVuPhong(booking.maDatPhong, maDV, soLuong);
+      showToast("Đã thêm dịch vụ vào phòng!");
+      setSoLuong(1);
+      setUsed(await listDichVuDaDung(booking.maDatPhong));
+    } catch (err) {
+      showToast(err instanceof ApiClientError ? err.message : "Không thể thêm dịch vụ.", "error");
+    } finally {
+      setAdding(false);
+    }
+  }
+
+  async function handleRemove(maDPDV: number) {
+    try {
+      await xoaDichVuDaDung(booking.maDatPhong, maDPDV);
+      showToast("Đã xoá dịch vụ khỏi phòng.");
+      setUsed((prev) => prev.filter((x) => x.maDPDV !== maDPDV));
+    } catch (err) {
+      showToast(err instanceof ApiClientError ? err.message : "Không thể xoá dịch vụ.", "error");
+    }
+  }
+
+  const tongDichVu = used.reduce((sum, x) => sum + x.thanhTien, 0);
+
   return (
-    <div className="group relative bg-white border border-gray-100 rounded-sm p-8 shadow-sm hover:shadow-luxury transition-all duration-700 overflow-hidden min-h-[380px] flex flex-col justify-between">
-       {/* Status strip */}
-       <div className={`absolute left-0 top-0 bottom-0 w-1 transition-all duration-700 group-hover:w-1.5 ${isCheckedIn ? 'bg-gold' : 'bg-success'}`} />
-       
-       {/* Background botanical hint */}
-       <div className="absolute -bottom-10 -right-10 opacity-[0.02] group-hover:opacity-[0.05] transition-opacity duration-1000 rotate-12">
-          {isCheckedIn ? <LogOut size={240} /> : <Key size={240} />}
-       </div>
+    <Modal
+      title={`Dịch vụ phòng P.${booking.phong.soPhong}`}
+      subtitle={`Khách lưu trú: ${booking.tenKhach}`}
+      maxWidth="xl"
+      onClose={onClose}
+    >
+      {loading ? (
+        <div className="py-10 flex justify-center text-slate-400">
+          <Loader2 className="animate-spin" size={24} />
+        </div>
+      ) : (
+        <div className="space-y-5">
+          <form onSubmit={handleAdd} className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+            <label className="block text-xs font-semibold text-slate-700">Ghi nhận dịch vụ mới</label>
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <select
+                className="input-field flex-1"
+                value={maDV}
+                onChange={(e) => setMaDV(Number(e.target.value))}
+              >
+                {catalog.map((dv) => (
+                  <option key={dv.maDV} value={dv.maDV}>
+                    {dv.tenDichVu} — {formatVND(dv.donGia)}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="number"
+                min={1}
+                max={99}
+                className="input-field sm:w-24 text-center font-semibold"
+                value={soLuong}
+                onChange={(e) => setSoLuong(Math.max(1, Number(e.target.value)))}
+              />
+              <button type="submit" disabled={adding || catalog.length === 0} className="btn-primary shrink-0">
+                {adding ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />}
+                Thêm
+              </button>
+            </div>
+          </form>
 
-       <div className="relative z-10 space-y-8">
-          <div className="flex items-start justify-between">
-             <div className="space-y-2">
-                <span className="text-[9px] font-bold text-gold uppercase tracking-[0.3em] block">
-                   {isCheckedIn ? 'Đang lưu trú' : 'Sắp nhận phòng'}
-                </span>
-                <h4 className="text-2xl font-serif text-navy line-clamp-1 group-hover:text-gold transition-colors duration-500">{booking.tenKhach}</h4>
-                <div className="flex items-center gap-2 text-[10px] font-bold text-gray-400 uppercase tracking-widest">
-                   <Phone size={12} className="text-gray-200" /> {booking.soDienThoaiKhach}
-                </div>
-             </div>
-             <div className="w-14 h-14 rounded-full bg-navy text-white flex flex-col items-center justify-center font-serif shadow-xl group-hover:bg-gold group-hover:text-navy transition-all duration-700 border border-gold/10">
-                <span className="text-[8px] font-sans font-bold uppercase tracking-tighter opacity-50">Room</span>
-                <span className="text-lg font-bold leading-none">{booking.phong.soPhong}</span>
-             </div>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <h5 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Dịch vụ đã sử dụng ({used.length})
+              </h5>
+              <span className="text-sm font-bold text-navy">Tổng: {formatVND(tongDichVu)}</span>
+            </div>
+
+            {used.length === 0 ? (
+              <p className="text-sm text-slate-400 py-6 text-center border border-dashed border-slate-200 rounded-xl">
+                Phòng này chưa sử dụng dịch vụ đi kèm nào.
+              </p>
+            ) : (
+              <div className="border border-slate-200 rounded-xl divide-y divide-slate-100 max-h-60 overflow-y-auto">
+                {used.map((item) => (
+                  <div key={item.maDPDV} className="px-4 py-2.5 flex items-center justify-between gap-3 text-sm">
+                    <div>
+                      <p className="font-semibold text-slate-800">{item.tenDichVu}</p>
+                      <p className="text-xs text-slate-500">
+                        {formatVND(item.donGia)} × {item.soLuong}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="font-semibold text-navy">{formatVND(item.thanhTien)}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemove(item.maDPDV)}
+                        className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                        title="Xoá dòng này"
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+function RoomMoveModal({
+  booking,
+  onClose,
+  onDone,
+}: {
+  booking: DatPhongResponse;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const { showToast } = useToast();
+  const [rooms, setRooms] = useState<Phong[]>([]);
+  const [maPhongMoi, setMaPhongMoi] = useState<number>(0);
+  const [lyDo, setLyDo] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    listPhongSoDo()
+      .then((ds) => {
+        const avail = ds.filter((p) => p.trangThai === "TRONG" && p.maPhong !== booking.phong.maPhong);
+        setRooms(avail);
+        if (avail.length > 0) setMaPhongMoi(avail[0].maPhong);
+      })
+      .finally(() => setLoading(false));
+  }, [booking.phong.maPhong]);
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!maPhongMoi) return;
+    setSaving(true);
+    try {
+      const updated = await doiPhong(booking.maDatPhong, { maPhongMoi, lyDo: lyDo.trim() || undefined });
+      showToast(`Đã chuyển khách sang phòng P.${updated.phong.soPhong}!`);
+      onDone();
+    } catch (err) {
+      showToast(err instanceof ApiClientError ? err.message : "Đổi phòng thất bại.", "error");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal
+      title={`Đổi phòng cho khách ${booking.tenKhach}`}
+      subtitle={`Phòng hiện tại: P.${booking.phong.soPhong} (${booking.phong.loaiPhong.tenLoaiPhong})`}
+      onClose={onClose}
+    >
+      {loading ? (
+        <div className="py-8 flex justify-center text-slate-400">
+          <Loader2 className="animate-spin" size={24} />
+        </div>
+      ) : rooms.length === 0 ? (
+        <p className="text-sm text-slate-500 py-6 text-center">Hiện không còn phòng trống nào để chuyển sang.</p>
+      ) : (
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="space-y-1.5">
+            <label className="block text-xs font-semibold text-slate-700">Chọn phòng mới (đang Trống) *</label>
+            <select
+              className="input-field font-medium"
+              value={maPhongMoi}
+              onChange={(e) => setMaPhongMoi(Number(e.target.value))}
+            >
+              {rooms.map((r) => (
+                <option key={r.maPhong} value={r.maPhong}>
+                  P.{r.soPhong} — {r.loaiPhong.tenLoaiPhong} ({formatVND(r.loaiPhong.giaTheoNgay)}/ngày)
+                </option>
+              ))}
+            </select>
           </div>
 
-          <div className="space-y-4 py-6 border-y border-gray-50 relative">
-             <div className="flex justify-between items-center">
-                <div className="space-y-1">
-                   <span className="text-[8px] font-bold text-gray-300 uppercase tracking-widest block">Check-in</span>
-                   <span className="text-xs font-bold text-navy">{checkInDate.toLocaleDateString('vi-VN')}</span>
-                </div>
-                <ArrowRight size={14} className="text-gold/30" />
-                <div className="space-y-1 text-right">
-                   <span className="text-[8px] font-bold text-gray-300 uppercase tracking-widest block">Check-out</span>
-                   <span className="text-xs font-bold text-navy">{checkOutDate.toLocaleDateString('vi-VN')}</span>
-                </div>
-             </div>
-             <div className="flex justify-between items-center pt-2">
-                <div className="flex items-center gap-2 text-[9px] font-bold text-navy/40 uppercase tracking-widest">
-                   <Sparkles size={10} className="text-gold" /> {booking.phong.loaiPhong.tenLoaiPhong}
-                </div>
-                <div className="px-3 py-1 bg-gray-50 rounded-full text-[8px] font-bold text-gray-400 uppercase tracking-widest">
-                   {booking.hinhThucThue === 'THEO_GIO' ? 'Theo giờ' : 'Theo ngày'}
-                </div>
-             </div>
+          <div className="space-y-1.5">
+            <label className="block text-xs font-semibold text-slate-700">Lý do đổi phòng</label>
+            <input
+              className="input-field"
+              placeholder="Vd: Khách nâng hạng VIP / Bảo trì điều hoà..."
+              value={lyDo}
+              onChange={(e) => setLyDo(e.target.value)}
+            />
           </div>
-       </div>
 
-       <button 
-         className={`relative z-10 w-full py-4 rounded-sm text-[10px] font-bold uppercase tracking-[0.3em] flex items-center justify-center gap-3 transition-all duration-500 group-hover:gap-5 ${
-           isCheckedIn 
-             ? 'bg-navy text-white hover:bg-gold hover:text-navy shadow-xl shadow-navy/20' 
-             : 'bg-white border border-success/20 text-success hover:bg-success hover:text-white'
-         }`}
-         onClick={onAction}
-       >
-          {isCheckedIn ? <LogOut size={16} /> : <Key size={16} />}
-          {isCheckedIn ? 'Quyết toán & Trả phòng' : 'Xác nhận Nhận phòng'}
-       </button>
-    </div>
+          <p className="text-xs text-slate-500 bg-slate-50 p-3 rounded-xl border border-slate-200">
+            Nếu khách đang lưu trú, phòng cũ P.{booking.phong.soPhong} sẽ tự động chuyển sang <strong>Đang dọn</strong>.
+          </p>
+
+          <div className="flex justify-end gap-2.5 pt-1">
+            <button type="button" onClick={onClose} className="btn-secondary">
+              Huỷ
+            </button>
+            <button type="submit" disabled={saving} className="btn-primary">
+              {saving ? <Loader2 size={15} className="animate-spin" /> : <ArrowLeftRight size={15} />}
+              Xác nhận Đổi phòng
+            </button>
+          </div>
+        </form>
+      )}
+    </Modal>
+  );
+}
+
+function ExtendStayModal({
+  booking,
+  onClose,
+  onDone,
+}: {
+  booking: DatPhongResponse;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const { showToast } = useToast();
+  const [ngayGioTraMoi, setNgayGioTraMoi] = useState(() => {
+    const d = new Date(booking.ngayGioTraDuKien);
+    d.setDate(d.getDate() + 1);
+    return toLocalInput(d.toISOString());
+  });
+  const [ghiChuThem, setGhiChuThem] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await giaHanLuuTru(booking.maDatPhong, {
+        ngayGioTraMoi: ngayGioTraMoi.length === 16 ? `${ngayGioTraMoi}:00` : ngayGioTraMoi,
+        ghiChuThem: ghiChuThem.trim() || undefined,
+      });
+      showToast("Đã gia hạn thời gian lưu trú thành công!");
+      onDone();
+    } catch (err) {
+      showToast(err instanceof ApiClientError ? err.message : "Gia hạn thất bại (có thể trùng lịch khách sau).", "error");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal
+      title={`Gia hạn lưu trú — P.${booking.phong.soPhong}`}
+      subtitle={`Trả phòng dự kiến hiện tại: ${new Date(booking.ngayGioTraDuKien).toLocaleString("vi-VN")}`}
+      onClose={onClose}
+    >
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="space-y-1.5">
+          <label className="block text-xs font-semibold text-slate-700">Ngày giờ trả phòng mới *</label>
+          <input
+            type="datetime-local"
+            className="input-field"
+            value={ngayGioTraMoi}
+            onChange={(e) => setNgayGioTraMoi(e.target.value)}
+            required
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <label className="block text-xs font-semibold text-slate-700">Ghi chú gia hạn</label>
+          <input
+            className="input-field"
+            placeholder="Vd: Khách báo ở thêm 1 đêm..."
+            value={ghiChuThem}
+            onChange={(e) => setGhiChuThem(e.target.value)}
+          />
+        </div>
+
+        <div className="flex justify-end gap-2.5 pt-2">
+          <button type="button" onClick={onClose} className="btn-secondary">
+            Huỷ
+          </button>
+          <button type="submit" disabled={saving} className="btn-primary">
+            {saving ? <Loader2 size={15} className="animate-spin" /> : <CalendarPlus size={15} />}
+            Lưu gia hạn
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function CheckOutPaymentModal({
+  booking,
+  onClose,
+  onCompleted,
+}: {
+  booking: DatPhongResponse;
+  onClose: () => void;
+  onCompleted: (hd: HoaDon) => void;
+}) {
+  const { showToast } = useToast();
+  const [summary, setSummary] = useState<CheckOutSummary | null>(null);
+  const [usedServices, setUsedServices] = useState<DatPhongDichVuItem[]>([]);
+  const [promos, setPromos] = useState<KhuyenMai[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const [promoCode, setPromoCode] = useState("");
+  const [applyingPromo, setApplyingPromo] = useState(false);
+  const [appliedPromoLabel, setAppliedPromoLabel] = useState<string | null>(null);
+
+  const [discount, setDiscount] = useState(0);
+  const [paymentMethod, setPaymentMethod] = useState<"TIEN_MAT" | "CHUYEN_KHOAN" | "THE">("TIEN_MAT");
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    Promise.all([
+      getCheckOutSummary(booking.maDatPhong),
+      listDichVuDaDung(booking.maDatPhong),
+      listKhuyenMaiActive().catch(() => []),
+    ])
+      .then(([sum, svcs, kms]) => {
+        setSummary(sum);
+        setUsedServices(svcs);
+        setPromos(kms);
+      })
+      .catch((err) => {
+        showToast(err instanceof ApiClientError ? err.message : "Không tải được dữ liệu quyết toán.", "error");
+        onClose();
+      })
+      .finally(() => setLoading(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [booking.maDatPhong]);
+
+  async function handleApplyPromo(codeToApply?: string) {
+    const code = (codeToApply ?? promoCode).trim();
+    if (!code || !summary) return;
+    setApplyingPromo(true);
+    try {
+      const res = await kiemTraMaKhuyenMai(code, summary.tongTien);
+      setPromoCode(res.maCode);
+      setDiscount(res.soTienGiam);
+      setAppliedPromoLabel(`${res.maCode} — ${res.tenChuongTrinh}`);
+      showToast(`Đã áp mã ${res.maCode}: giảm ${formatVND(res.soTienGiam)}!`);
+    } catch (err) {
+      showToast(err instanceof ApiClientError ? err.message : "Mã khuyến mãi không hợp lệ.", "error");
+    } finally {
+      setApplyingPromo(false);
+    }
+  }
+
+  async function handleConfirm() {
+    setSubmitting(true);
+    try {
+      const hd = await confirmCheckOut(booking.maDatPhong, {
+        hinhThucThanhToan: paymentMethod,
+        giamGia: Math.max(0, discount),
+      });
+      showToast(`Check-out phòng ${booking.phong.soPhong} thành công!`);
+      onCompleted(hd);
+    } catch (err) {
+      showToast(err instanceof ApiClientError ? err.message : "Lỗi khi quyết toán Check-out.", "error");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const finalTotal = summary ? Math.max(0, summary.tongTien - Math.max(0, discount)) : 0;
+
+  return (
+    <Modal
+      title={`Quyết toán & Check-out — P.${booking.phong.soPhong}`}
+      subtitle={`Khách hàng: ${booking.tenKhach} (${booking.soDienThoaiKhach})`}
+      maxWidth="xl"
+      onClose={onClose}
+    >
+      {loading || !summary ? (
+        <div className="py-12 flex justify-center text-slate-400">
+          <Loader2 className="animate-spin" size={26} />
+        </div>
+      ) : (
+        <div className="space-y-5">
+          {/* Breakdown */}
+          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-sm">
+            <div className="flex justify-between">
+              <span className="text-slate-600">Tiền phòng thực tế:</span>
+              <strong className="text-slate-800">{formatVND(summary.tienPhong)}</strong>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-600">Tiền dịch vụ ({usedServices.length} mục):</span>
+              <strong className="text-slate-800">{formatVND(summary.tienDichVu)}</strong>
+            </div>
+            {usedServices.length > 0 && (
+              <div className="pl-3 border-l-2 border-slate-200 space-y-1 text-xs text-slate-500">
+                {usedServices.map((s) => (
+                  <div key={s.maDPDV} className="flex justify-between">
+                    <span>
+                      {s.tenDichVu} × {s.soLuong}
+                    </span>
+                    <span>{formatVND(s.thanhTien)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="flex justify-between">
+              <span className="text-slate-600">Thuế GTGT (10%):</span>
+              <strong className="text-slate-800">{formatVND(summary.thue)}</strong>
+            </div>
+            {discount > 0 && (
+              <div className="flex justify-between text-red-600">
+                <span>Giảm giá / Khuyến mãi:</span>
+                <strong>-{formatVND(discount)}</strong>
+              </div>
+            )}
+            <div className="flex justify-between items-center pt-2.5 border-t border-slate-200 text-base font-bold text-navy">
+              <span>Tổng cộng cần thu:</span>
+              <span className="text-xl text-emerald-700">{formatVND(finalTotal)}</span>
+            </div>
+          </div>
+
+          {/* Promo Code */}
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold text-slate-700">Mã khuyến mãi / Voucher</label>
+            <div className="flex gap-2">
+              <div className="relative flex-1">
+                <TicketPercent size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gold-hover" />
+                <input
+                  type="text"
+                  placeholder="Nhập mã (vd: WELCOME10, ROYALVIP15)..."
+                  className="input-field pl-9 uppercase"
+                  value={promoCode}
+                  onChange={(e) => setPromoCode(e.target.value)}
+                />
+              </div>
+              <button
+                type="button"
+                disabled={applyingPromo || !promoCode.trim()}
+                onClick={() => handleApplyPromo()}
+                className="btn-secondary shrink-0"
+              >
+                {applyingPromo ? <Loader2 size={14} className="animate-spin" /> : "Áp dụng"}
+              </button>
+            </div>
+
+            {promos.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {promos.map((km) => (
+                  <button
+                    key={km.maKM}
+                    type="button"
+                    onClick={() => handleApplyPromo(km.maCode)}
+                    className="px-2.5 py-1 rounded-md bg-amber-50 hover:bg-amber-100 border border-amber-200 text-[11px] font-semibold text-amber-900 transition-colors"
+                    title={km.tenChuongTrinh}
+                  >
+                    {km.maCode} ({km.loaiGiam === "PHAN_TRAM" ? `-${km.giaTri}%` : `-${formatVND(km.giaTri)}`})
+                  </button>
+                ))}
+              </div>
+            )}
+            {appliedPromoLabel && (
+              <p className="text-xs text-emerald-700 font-medium">Đang áp dụng: {appliedPromoLabel}</p>
+            )}
+          </div>
+
+          {/* Manual Discount + Payment Method */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <label className="block text-xs font-semibold text-slate-700">Số tiền giảm giá (VNĐ)</label>
+              <input
+                type="number"
+                min={0}
+                className="input-field font-semibold"
+                value={discount}
+                onChange={(e) => {
+                  setDiscount(Math.max(0, Number(e.target.value)));
+                  setAppliedPromoLabel(null);
+                }}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-xs font-semibold text-slate-700">Phương thức thanh toán</label>
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod("TIEN_MAT")}
+                  className={`py-2 px-2 rounded-lg border text-xs font-semibold flex flex-col items-center gap-1 ${
+                    paymentMethod === "TIEN_MAT"
+                      ? "bg-navy text-white border-navy"
+                      : "bg-white text-slate-600 border-slate-200"
+                  }`}
+                >
+                  <Banknote size={15} /> Tiền mặt
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod("CHUYEN_KHOAN")}
+                  className={`py-2 px-2 rounded-lg border text-xs font-semibold flex flex-col items-center gap-1 ${
+                    paymentMethod === "CHUYEN_KHOAN"
+                      ? "bg-navy text-white border-navy"
+                      : "bg-white text-slate-600 border-slate-200"
+                  }`}
+                >
+                  <FileText size={15} /> CK QR
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod("THE")}
+                  className={`py-2 px-2 rounded-lg border text-xs font-semibold flex flex-col items-center gap-1 ${
+                    paymentMethod === "THE"
+                      ? "bg-navy text-white border-navy"
+                      : "bg-white text-slate-600 border-slate-200"
+                  }`}
+                >
+                  <CreditCard size={15} /> Thẻ
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2.5 pt-2 border-t border-slate-100">
+            <button type="button" onClick={onClose} className="btn-secondary">
+              Đóng
+            </button>
+            <button type="button" disabled={submitting} onClick={handleConfirm} className="btn-primary px-6">
+              {submitting ? <Loader2 size={16} className="animate-spin" /> : <Receipt size={16} />}
+              Xác nhận Thanh toán & Xuất Hoá đơn
+            </button>
+          </div>
+        </div>
+      )}
+    </Modal>
   );
 }

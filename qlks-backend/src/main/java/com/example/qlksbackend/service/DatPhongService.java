@@ -3,6 +3,8 @@ package com.example.qlksbackend.service;
 import com.example.qlksbackend.dto.DatPhongOnlineRequest;
 import com.example.qlksbackend.dto.DatPhongResponse;
 import com.example.qlksbackend.dto.DatPhongTaiQuayRequest;
+import com.example.qlksbackend.dto.DoiPhongRequest;
+import com.example.qlksbackend.dto.GiaHanLuuTruRequest;
 import com.example.qlksbackend.dto.LoaiPhongResponse;
 import com.example.qlksbackend.dto.PhongResponse;
 import com.example.qlksbackend.entity.DatPhong;
@@ -102,6 +104,7 @@ public class DatPhongService {
         validateKhoangThoiGian(req.getNgayGioNhanDuKien(), req.getNgayGioTraDuKien());
         chanNeuTrungLich(phong.getMaPhong(), req.getNgayGioNhanDuKien(), req.getNgayGioTraDuKien());
 
+        boolean nhanNgay = Boolean.TRUE.equals(req.getCheckInNgay());
         DatPhong dat = DatPhong.builder()
                 .phong(phong)
                 .hoTenKhach(req.getHoTenKhach())
@@ -109,7 +112,8 @@ public class DatPhongService {
                 .hinhThucThue(req.getHinhThucThue())
                 .ngayGioNhanDuKien(req.getNgayGioNhanDuKien())
                 .ngayGioTraDuKien(req.getNgayGioTraDuKien())
-                .trangThai(TrangThaiDatPhong.DA_XAC_NHAN)
+                .trangThai(nhanNgay ? TrangThaiDatPhong.DA_CHECKIN : TrangThaiDatPhong.DA_XAC_NHAN)
+                .ngayGioCheckInThucTe(nhanNgay ? LocalDateTime.now() : null)
                 .ghiChu(req.getGhiChu())
                 .ngayTao(LocalDateTime.now())
                 .build();
@@ -213,6 +217,96 @@ public class DatPhongService {
             dat.getPhong().setTrangThai(TrangThaiPhong.TRONG);
             phongRepository.save(dat.getPhong());
         }
+    }
+
+    /**
+     * Nghiep vu nang cao: Doi phong (Room Move / Upgrade) cho khach dang o hoac sap nhan phong.
+     */
+    @Transactional
+    public DatPhongResponse doiPhong(Long maDatPhong, DoiPhongRequest req) {
+        DatPhong dat = datPhongRepository.findById(maDatPhong)
+                .orElseThrow(() -> new ApiException("Khong tim thay don dat phong.", "MSG02"));
+
+        if (dat.getTrangThai() == TrangThaiDatPhong.DA_CHECKOUT || dat.getTrangThai() == TrangThaiDatPhong.DA_HUY) {
+            throw new ApiException("Khong the doi phong cho don da hoan tat hoac da huy.", "MSG02");
+        }
+
+        Phong phongCu = dat.getPhong();
+        Phong phongMoi = timPhong(req.getMaPhongMoi());
+
+        if (phongCu.getMaPhong().equals(phongMoi.getMaPhong())) {
+            throw new ApiException("Vui long chon phong khac voi phong hien tai.", "MSG02");
+        }
+        if (phongMoi.getTrangThai() != TrangThaiPhong.TRONG) {
+            throw new ApiException("Phong " + phongMoi.getSoPhong() + " hien khong san sang (trang thai: " + phongMoi.getTrangThai() + ").", "MSG02");
+        }
+
+        LocalDateTime mocBatDau = dat.getTrangThai() == TrangThaiDatPhong.DA_CHECKIN
+                ? LocalDateTime.now()
+                : dat.getNgayGioNhanDuKien();
+        if (mocBatDau.isBefore(dat.getNgayGioTraDuKien())) {
+            boolean trung = datPhongRepository.existsTrungLichTruDonHienTai(
+                    phongMoi.getMaPhong(), maDatPhong, mocBatDau, dat.getNgayGioTraDuKien(), TRANG_THAI_KHONG_CHAN);
+            if (trung) {
+                throw new ApiException("Phong " + phongMoi.getSoPhong() + " da co lich dat trung khoang thoi gian luu tru.", "MSG02");
+            }
+        }
+
+        if (dat.getTrangThai() == TrangThaiDatPhong.DA_CHECKIN) {
+            phongCu.setTrangThai(TrangThaiPhong.DANG_DON);
+            phongMoi.setTrangThai(TrangThaiPhong.DANG_O);
+        } else {
+            phongCu.setTrangThai(TrangThaiPhong.TRONG);
+            phongMoi.setTrangThai(TrangThaiPhong.DA_DAT);
+        }
+        phongRepository.save(phongCu);
+        phongRepository.save(phongMoi);
+
+        dat.setPhong(phongMoi);
+        String ghiChuDoi = "[Doi tu P." + phongCu.getSoPhong() + " -> P." + phongMoi.getSoPhong()
+                + (req.getLyDo() != null && !req.getLyDo().isBlank() ? ": " + req.getLyDo().trim() : "") + "]";
+        dat.setGhiChu(dat.getGhiChu() == null || dat.getGhiChu().isBlank()
+                ? ghiChuDoi
+                : dat.getGhiChu() + " | " + ghiChuDoi);
+        datPhongRepository.save(dat);
+
+        return toResponse(dat);
+    }
+
+    /**
+     * Nghiep vu nang cao: Gia han luu tru / cap nhat ngay gio tra phong du kien.
+     */
+    @Transactional
+    public DatPhongResponse giaHanLuuTru(Long maDatPhong, GiaHanLuuTruRequest req) {
+        DatPhong dat = datPhongRepository.findById(maDatPhong)
+                .orElseThrow(() -> new ApiException("Khong tim thay don dat phong.", "MSG02"));
+
+        if (dat.getTrangThai() == TrangThaiDatPhong.DA_CHECKOUT || dat.getTrangThai() == TrangThaiDatPhong.DA_HUY) {
+            throw new ApiException("Khong the gia han cho don da hoan tat hoac da huy.", "MSG02");
+        }
+
+        LocalDateTime traMoi = req.getNgayGioTraMoi();
+        if (traMoi == null || !traMoi.isAfter(dat.getNgayGioNhanDuKien())) {
+            throw new ApiException("Ngay gio tra moi phai sau ngay gio nhan phong.", "MSG02");
+        }
+
+        boolean trung = datPhongRepository.existsTrungLichTruDonHienTai(
+                dat.getPhong().getMaPhong(),
+                maDatPhong,
+                dat.getNgayGioNhanDuKien(),
+                traMoi,
+                TRANG_THAI_KHONG_CHAN);
+        if (trung) {
+            throw new ApiException("Phong da co khach khac dat trong khoang thoi gian gia han nay.", "MSG02");
+        }
+
+        dat.setNgayGioTraDuKien(traMoi);
+        if (req.getGhiChuThem() != null && !req.getGhiChuThem().isBlank()) {
+            String note = "[Gia han: " + req.getGhiChuThem().trim() + "]";
+            dat.setGhiChu(dat.getGhiChu() == null || dat.getGhiChu().isBlank() ? note : dat.getGhiChu() + " | " + note);
+        }
+        datPhongRepository.save(dat);
+        return toResponse(dat);
     }
 
     // ---------------------------------------------------------------------

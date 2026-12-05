@@ -1,6 +1,7 @@
 package com.example.qlksbackend.service;
 
 import com.example.qlksbackend.dto.ChiTietHoaDonAdminResponse;
+import com.example.qlksbackend.dto.DatPhongDichVuItemResponse;
 import com.example.qlksbackend.dto.DatPhongResponse;
 import com.example.qlksbackend.dto.DichVuSuDungResponse;
 import com.example.qlksbackend.dto.DoanhThuResponse;
@@ -93,6 +94,55 @@ public class HoaDonService {
                 .donGiaLucDung(dichVu.getDonGia())
                 .build();
         datPhongDichVuRepository.save(dpdv);
+    }
+
+    @Transactional(readOnly = true)
+    public List<DatPhongDichVuItemResponse> danhSachDichVuDaDung(Long maDatPhong) {
+        timDonHoacLoi(maDatPhong);
+        return datPhongDichVuRepository.findByDatPhong_MaDatPhong(maDatPhong).stream()
+                .map(d -> new DatPhongDichVuItemResponse(
+                        d.getMaDPDV(),
+                        d.getDichVu().getMaDV(),
+                        d.getDichVu().getTenDichVu(),
+                        d.getSoLuong(),
+                        d.getDonGiaLucDung(),
+                        d.getDonGiaLucDung().multiply(BigDecimal.valueOf(d.getSoLuong()))))
+                .toList();
+    }
+
+    @Transactional
+    public void xoaDichVuDaDung(Long maDatPhong, Long maDPDV) {
+        DatPhong dat = timDonHoacLoi(maDatPhong);
+        if (dat.getTrangThai() != TrangThaiDatPhong.DA_CHECKIN) {
+            throw new ApiException("Chi duoc xoa dich vu khi don dang luu tru (Da checkin).", "MSG02");
+        }
+        DatPhongDichVu item = datPhongDichVuRepository.findById(maDPDV)
+                .orElseThrow(() -> new ApiException("Khong tim thay dong dich vu da ghi nhan.", "MSG02"));
+        if (!item.getDatPhong().getMaDatPhong().equals(maDatPhong)) {
+            throw new ApiException("Dich vu khong thuoc don dat phong nay.", "MSG02");
+        }
+        datPhongDichVuRepository.delete(item);
+    }
+
+    @Transactional(readOnly = true)
+    public HoaDonChiTietResponse layHoaDonChiTietTheoDatPhong(Long maDatPhong) {
+        HoaDon hd = hoaDonRepository.findByDatPhong_MaDatPhong(maDatPhong)
+                .orElseThrow(() -> new ApiException("Don nay chua co hoa don.", "MSG02"));
+        DatPhong dat = hd.getDatPhong();
+        List<DatPhongDichVu> dsDichVu = datPhongDichVuRepository.findByDatPhong_MaDatPhong(maDatPhong);
+        LocalDateTime gioIn = dat.getNgayGioCheckInThucTe() != null ? dat.getNgayGioCheckInThucTe() : dat.getNgayGioNhanDuKien();
+        LocalDateTime gioOut = dat.getNgayGioCheckOutThucTe() != null ? dat.getNgayGioCheckOutThucTe() : hd.getNgayLap();
+        return toHoaDonChiTietResponse(hd, dsDichVu, gioIn, gioOut);
+    }
+
+    @Transactional(readOnly = true)
+    public HoaDonChiTietResponse layHoaDonChiTietCuaKhachHang(String tenDangNhap, Long maDatPhong) {
+        DatPhong dat = timDonHoacLoi(maDatPhong);
+        if (dat.getKhachHang() == null || dat.getKhachHang().getTaiKhoan() == null
+                || !tenDangNhap.equalsIgnoreCase(dat.getKhachHang().getTaiKhoan().getTenDangNhap())) {
+            throw new ApiException("Ban khong co quyen xem hoa don nay.", "MSG02");
+        }
+        return layHoaDonChiTietTheoDatPhong(maDatPhong);
     }
 
     /**
