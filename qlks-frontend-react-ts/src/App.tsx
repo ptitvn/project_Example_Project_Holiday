@@ -28,7 +28,15 @@ import DanhGiaDichVuPage from "./pages/khach-hang/DanhGiaDichVuPage";
 function RootRedirect() {
   const { session } = useAuth();
   if (session) return <Navigate to={homePathForRole(session.role)} replace />;
-  return <Navigate to="/login" replace />;
+  return <KhachHangHome />;
+}
+
+function RoomSearch() {
+  const { session } = useAuth();
+  if (session && session.role !== "KHACHHANG") {
+    return <Navigate to={homePathForRole(session.role)} replace />;
+  }
+  return <TimVaDatPhongPage />;
 }
 
 function AppRoutes() {
@@ -67,11 +75,7 @@ function AppRoutes() {
       />
       <Route
         path="/khach-hang/dat-phong"
-        element={
-          <RequireRole role="KHACHHANG">
-            <TimVaDatPhongPage />
-          </RequireRole>
-        }
+        element={<RoomSearch />}
       />
       <Route
         path="/khach-hang/don-cua-toi"

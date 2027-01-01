@@ -1,3 +1,6 @@
+import HotelGallery from "../../components/HotelGallery";
+import { roomImage } from "../../components/roomPhoto";
+import "./landing.css";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import DashboardLayout from "../../components/DashboardLayout";
@@ -11,7 +14,7 @@ import {
 import type { DichVu, KhuyenMai, LoaiPhong, TongQuanDanhGia } from "../../types/auth";
 import {
   ArrowRight,
-  BedDouble,
+  ArrowUpRight,
   Calendar,
   CheckCircle2,
   HandPlatter,
@@ -21,21 +24,17 @@ import {
   Users,
 } from "lucide-react";
 
-function localDateTimeOffset(days: number, hour: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + days);
-  d.setHours(hour, 0, 0, 0);
-  const pad = (n: number) => n.toString().padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:00`;
-}
+import { defaultStay, hotelNow, stayError } from "./stay";
 
 export default function KhachHangHome() {
   const navigate = useNavigate();
 
-  const [ngayNhan, setNgayNhan] = useState(() => localDateTimeOffset(0, Math.min(22, new Date().getHours() + 2)));
-  const [ngayTra, setNgayTra] = useState(() => localDateTimeOffset(1, 12));
+  const [ngayNhan, setNgayNhan] = useState(() => defaultStay().start);
+  const [ngayTra, setNgayTra] = useState(() => defaultStay().end);
   const [soNguoi, setSoNguoi] = useState<number>(2);
 
+  const [status, setStatus] = useState<"loading" | "failed" | "ready">("loading");
+  const [rate, setRate] = useState<"day" | "hour">("day");
   const [loaiPhongs, setLoaiPhongs] = useState<LoaiPhong[]>([]);
   const [promos, setPromos] = useState<KhuyenMai[]>([]);
   const [services, setServices] = useState<DichVu[]>([]);
@@ -43,20 +42,25 @@ export default function KhachHangHome() {
 
   useEffect(() => {
     Promise.all([
-      listLoaiPhongCongKhai().catch(() => []),
+      listLoaiPhongCongKhai().catch(() => null),
       listKhuyenMaiCongKhai().catch(() => []),
       listDichVuCongKhai().catch(() => []),
       getDanhGiaCongKhai().catch(() => null),
     ]).then(([lps, kms, svcs, revs]) => {
-      setLoaiPhongs(lps);
+      setStatus(lps ? "ready" : "failed");
+      setLoaiPhongs(lps ?? []);
       setPromos(kms);
       setServices(svcs.slice(0, 4));
       setReviews(revs);
     });
   }, []);
 
+  const [issue, setIssue] = useState<string | null>(null);
+
   function handleQuickSearch(e: FormEvent) {
     e.preventDefault();
+    const issue = stayError(ngayNhan, ngayTra);
+    if (issue) return setIssue(issue);
     const params = new URLSearchParams({
       nhan: ngayNhan,
       tra: ngayTra,
@@ -67,70 +71,57 @@ export default function KhachHangHome() {
 
   return (
     <DashboardLayout title="Trang chủ khách hàng">
-      {/* Clean Hero with Real Interactive Search */}
-      <section className="relative bg-navy text-white overflow-hidden">
-        <div
-          className="absolute inset-0 bg-cover bg-center opacity-25"
-          style={{
-            backgroundImage:
-              "url('https://images.unsplash.com/photo-1542314831-068cd1dbfeeb?auto=format&fit=crop&w=1600&q=80')",
-          }}
-        />
-        <div className="absolute inset-0 bg-gradient-to-b from-navy/85 via-navy/80 to-navy" />
-
-        <div className="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 py-14 sm:py-20 space-y-8">
-          <div className="max-w-2xl space-y-3">
-            {reviews && reviews.tongSoDanhGia > 0 && (
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gold/20 border border-gold/40 text-xs font-semibold text-gold">
-                <Star size={13} className="fill-gold" /> {reviews.diemTrungBinh}/5.0 từ {reviews.tongSoDanhGia} đánh giá thực tế
-              </div>
-            )}
-            <h1 className="text-3xl sm:text-5xl font-serif font-bold text-white leading-tight">
-              Kỳ nghỉ trọn vẹn tại <span className="text-gold">Royal Hotel</span>
-            </h1>
-            <p className="text-sm sm:text-base text-white/80 leading-relaxed">
-              Chọn ngày nhận — trả phòng và số lượng khách để kiểm tra ngay các phòng trống phù hợp nhất với nhu cầu của bạn.
-            </p>
-          </div>
-
-          {/* Real Interactive Search Box */}
+      <section id="kham-pha" className="rh-hero">
+        <HotelGallery />
+        <div className="rh-title">
+          <div className="rh-kicker">Royal Hotel</div>
+          <h1>Một kỳ nghỉ<br /><em>thật riêng.</em></h1>
+          <p>Chọn căn phòng bạn yêu thích, dù chỉ vài giờ thư giãn hay cả một kỳ nghỉ dài.</p>
+          {reviews && reviews.tongSoDanhGia > 0 && (
+            <span className="mt-4 flex items-center gap-2 text-sm"><Star size={15} className="fill-amber-200 text-amber-200"/>
+              {reviews.diemTrungBinh}/5 · {reviews.tongSoDanhGia} đánh giá
+            </span>
+          )}
+        </div>
+        <div className="rh-form">
           <form
-            onSubmit={handleQuickSearch}
-            className="bg-white rounded-2xl p-4 sm:p-5 shadow-2xl grid grid-cols-1 md:grid-cols-12 gap-3.5 items-end text-slate-800"
+            noValidate
+            onSubmit={handleQuickSearch} onChange={() => setIssue(null)}
+            className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-end text-slate-800"
           >
-            <div className="md:col-span-4 space-y-1">
-              <label className="text-xs font-semibold text-slate-600 flex items-center gap-1.5">
+            <div className="lg:col-span-4 space-y-1">
+              <label htmlFor="ngayNhan" className="text-xs font-semibold text-slate-600 flex items-center gap-1.5">
                 <Calendar size={14} className="text-gold-hover" /> Nhận phòng
               </label>
               <input
                 type="datetime-local"
                 className="input-field"
-                value={ngayNhan}
+                min={hotelNow()} id="ngayNhan" value={ngayNhan}
                 onChange={(e) => setNgayNhan(e.target.value)}
                 required
               />
             </div>
 
-            <div className="md:col-span-4 space-y-1">
-              <label className="text-xs font-semibold text-slate-600 flex items-center gap-1.5">
+            <div className="lg:col-span-4 space-y-1">
+              <label htmlFor="ngayTra" className="text-xs font-semibold text-slate-600 flex items-center gap-1.5">
                 <Calendar size={14} className="text-gold-hover" /> Trả phòng
               </label>
               <input
                 type="datetime-local"
                 className="input-field"
-                value={ngayTra}
+                min={ngayNhan} id="ngayTra" value={ngayTra}
                 onChange={(e) => setNgayTra(e.target.value)}
                 required
               />
             </div>
 
-            <div className="md:col-span-2 space-y-1">
-              <label className="text-xs font-semibold text-slate-600 flex items-center gap-1.5">
+            <div className="lg:col-span-2 space-y-1">
+              <label htmlFor="soNguoi" className="text-xs font-semibold text-slate-600 flex items-center gap-1.5">
                 <Users size={14} className="text-gold-hover" /> Số khách
               </label>
               <select
                 className="input-field"
-                value={soNguoi}
+                id="soNguoi" value={soNguoi}
                 onChange={(e) => setSoNguoi(Number(e.target.value))}
               >
                 {[1, 2, 3, 4, 5, 6].map((n) => (
@@ -141,16 +132,57 @@ export default function KhachHangHome() {
               </select>
             </div>
 
-            <div className="md:col-span-2">
+            <div className="lg:col-span-2">
               <button type="submit" className="btn-gold w-full py-2.5 text-navy font-bold">
                 <Search size={16} /> Tìm phòng
               </button>
             </div>
+            {issue && <p role="alert" className="lg:col-span-12 text-red-700 text-sm">{issue}</p>}
           </form>
         </div>
       </section>
 
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-12 space-y-12">
+      <div className="rh-content max-w-7xl mx-auto px-5 sm:px-10 space-y-14">
+        <section id="hang-phong" className="rh-reveal">
+          <div className="rh-kicker">Lưu trú</div>
+          <div className="flex flex-wrap items-center justify-between gap-5 mt-3 mb-7">
+            <h2>Chọn hạng phòng</h2>
+            <div role="group" aria-label="Xem đơn giá" className="rh-switch">
+              <button aria-pressed={rate === "day"} onClick={() => setRate("day")}>Theo ngày</button>
+              <button aria-pressed={rate === "hour"} onClick={() => setRate("hour")}>Theo giờ</button>
+            </div>
+          </div>
+          {loaiPhongs.length === 0 && <p role="status" className="py-6 text-slate-600">
+            {status === "loading" ? "Đang tải hạng phòng…" : status === "failed" ? "Không tải được hạng phòng. Vui lòng thử lại sau." : "Chưa có hạng phòng để hiển thị."}
+          </p>}
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            {loaiPhongs.map((lp) => (
+              <Link key={lp.maLoaiPhong} className="rh-room"
+                to={
+                  stayError(ngayNhan, ngayTra)
+                    ? `/khach-hang/dat-phong?maLoaiPhong=${lp.maLoaiPhong}&soNguoi=${soNguoi}`
+                    : `/khach-hang/dat-phong?maLoaiPhong=${lp.maLoaiPhong}&nhan=${ngayNhan}&tra=${ngayTra}&soNguoi=${soNguoi}`
+                }>
+                <img src={roomImage(lp.maLoaiPhong)} alt="" loading="lazy" />
+                <span className="rh-price">{formatVND(rate === "day" ? lp.giaTheoNgay : lp.giaTheoGio)} / {rate === "day" ? "ngày" : "giờ"}</span>
+                <div className="rh-room-info">
+                  <h3>{lp.tenLoaiPhong}</h3>
+                  <p className="flex gap-2 items-center text-sm mt-2"><Users size={16}/> Tối đa {lp.sucChua ?? 2} khách</p>
+                  {lp.moTa && <p className="line-clamp-2 text-sm mt-2 text-white/90">{lp.moTa}</p>}
+                </div>
+                <span className="rh-open"><ArrowUpRight size={21}/></span>
+              </Link>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center justify-between mt-5 gap-3">
+            <span className="text-xs text-slate-500">Hình ảnh mang tính minh họa. Giờ nhận và trả phòng theo giờ Việt Nam.</span>
+            <Link className="inline-flex gap-2 items-center font-semibold" to={
+              stayError(ngayNhan, ngayTra)
+                ? `/khach-hang/dat-phong?soNguoi=${soNguoi}`
+                : `/khach-hang/dat-phong?nhan=${ngayNhan}&tra=${ngayTra}&soNguoi=${soNguoi}`
+            }>Xem tất cả phòng trống <ArrowRight size={16}/></Link>
+          </div>
+        </section>
         {/* Active Promotions */}
         {promos.length > 0 && (
           <section className="space-y-4">
@@ -160,7 +192,7 @@ export default function KhachHangHome() {
                 <p className="text-xs text-slate-500">Đưa mã này cho Lễ tân khi làm thủ tục Check-out để được giảm giá</p>
               </div>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {promos.map((km) => (
                 <div
                   key={km.maKM}
@@ -185,60 +217,8 @@ export default function KhachHangHome() {
           </section>
         )}
 
-        {/* Room Categories */}
-        {loaiPhongs.length > 0 && (
-          <section className="space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="text-xl font-bold text-navy">Các hạng phòng nổi bật</h2>
-                <p className="text-xs text-slate-500">Đa dạng lựa chọn lưu trú theo giờ hoặc theo ngày đêm</p>
-              </div>
-              <Link
-                to="/khach-hang/dat-phong"
-                className="text-xs font-semibold text-navy hover:text-gold inline-flex items-center gap-1"
-              >
-                Xem tất cả phòng trống <ArrowRight size={14} />
-              </Link>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-              {loaiPhongs.map((lp) => (
-                <div key={lp.maLoaiPhong} className="card-surface p-6 flex flex-col justify-between gap-4 hover:shadow-md transition-shadow">
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="w-10 h-10 rounded-xl bg-navy/8 text-navy flex items-center justify-center">
-                        <BedDouble size={20} />
-                      </span>
-                      <span className="text-xs font-medium text-slate-500 flex items-center gap-1">
-                        <Users size={13} /> Tối đa {lp.sucChua ?? 2} khách
-                      </span>
-                    </div>
-                    <h3 className="text-lg font-bold text-navy">{lp.tenLoaiPhong}</h3>
-                    <p className="text-xs text-slate-500 leading-relaxed line-clamp-3">
-                      {lp.moTa || "Phòng trang bị đầy đủ tiện nghi cao cấp."}
-                    </p>
-                  </div>
-
-                  <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
-                    <div>
-                      <span className="text-[11px] text-slate-400 block">Giá chỉ từ</span>
-                      <strong className="text-base text-navy">{formatVND(lp.giaTheoNgay)}/đêm</strong>
-                    </div>
-                    <Link
-                      to={`/khach-hang/dat-phong?maLoaiPhong=${lp.maLoaiPhong}`}
-                      className="btn-primary py-2 px-4 text-xs"
-                    >
-                      Chọn phòng
-                    </Link>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
-
         {/* Hotel Services + Guest Reviews */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div id="trai-nghiem" className="rh-reveal grid grid-cols-1 lg:grid-cols-12 gap-6">
           {services.length > 0 && (
             <div className="lg:col-span-5 card-surface p-6 space-y-4">
               <div className="flex items-center gap-2.5">
@@ -265,7 +245,7 @@ export default function KhachHangHome() {
                 <Star size={18} className="text-amber-500 fill-amber-400" />
                 <h3 className="text-base font-bold text-navy">Cảm nhận từ khách đã lưu trú</h3>
               </div>
-              <Link to="/khach-hang/danh-gia" className="text-xs font-semibold text-navy hover:text-gold">
+              <Link to="/khach-hang/danh-gia" className="text-xs font-semibold text-navy hover:text-gold whitespace-nowrap shrink-0">
                 Viết đánh giá →
               </Link>
             </div>
@@ -308,6 +288,7 @@ export default function KhachHangHome() {
           </div>
         </div>
       </div>
+      <footer className="rh-footer"><span>Royal Hotel</span><a href="#kham-pha">Về đầu trang ↑</a></footer>
     </DashboardLayout>
   );
 }

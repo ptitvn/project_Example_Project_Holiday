@@ -153,7 +153,7 @@ class DatPhongServiceTest {
     void datPhongOnline_TrungLich_NemLoi() {
         DatPhongOnlineRequest req = onlineRequest();
         when(khachHangRepository.findByTaiKhoan_TenDangNhap("kh@qlks.com")).thenReturn(Optional.of(khachHang));
-        when(phongRepository.findById(1L)).thenReturn(Optional.of(phong));
+        when(phongRepository.findForUpdateByMaPhong(1L)).thenReturn(Optional.of(phong));
         when(datPhongRepository.existsTrungLich(eq(1L), any(), any(), any())).thenReturn(true);
 
         assertThatThrownBy(() -> datPhongService.datPhongOnline("kh@qlks.com", req))
@@ -167,7 +167,7 @@ class DatPhongServiceTest {
     void datPhongOnline_ThanhCong_TaoDonChoXacNhan_CapNhatPhongThanhDaDat() {
         DatPhongOnlineRequest req = onlineRequest();
         when(khachHangRepository.findByTaiKhoan_TenDangNhap("kh@qlks.com")).thenReturn(Optional.of(khachHang));
-        when(phongRepository.findById(1L)).thenReturn(Optional.of(phong));
+        when(phongRepository.findForUpdateByMaPhong(1L)).thenReturn(Optional.of(phong));
         when(datPhongRepository.existsTrungLich(eq(1L), any(), any(), any())).thenReturn(false);
 
         DatPhongResponse res = datPhongService.datPhongOnline("kh@qlks.com", req);
@@ -187,7 +187,7 @@ class DatPhongServiceTest {
     @Test
     void datPhongTaiQuay_TrungLich_NemLoi() {
         DatPhongTaiQuayRequest req = taiQuayRequest();
-        when(phongRepository.findById(1L)).thenReturn(Optional.of(phong));
+        when(phongRepository.findForUpdateByMaPhong(1L)).thenReturn(Optional.of(phong));
         when(datPhongRepository.existsTrungLich(eq(1L), any(), any(), any())).thenReturn(true);
 
         assertThatThrownBy(() -> datPhongService.datPhongTaiQuay(req))
@@ -198,9 +198,9 @@ class DatPhongServiceTest {
     }
 
     @Test
-    void datPhongTaiQuay_ThanhCong_CapNhatPhongThanhDangO() {
+    void datPhongTaiQuay_GiuCho_ChuaNhanPhong() {
         DatPhongTaiQuayRequest req = taiQuayRequest();
-        when(phongRepository.findById(1L)).thenReturn(Optional.of(phong));
+        when(phongRepository.findForUpdateByMaPhong(1L)).thenReturn(Optional.of(phong));
         when(datPhongRepository.existsTrungLich(eq(1L), any(), any(), any())).thenReturn(false);
 
         DatPhongResponse res = datPhongService.datPhongTaiQuay(req);
@@ -212,7 +212,7 @@ class DatPhongServiceTest {
 
         ArgumentCaptor<Phong> phongCaptor = ArgumentCaptor.forClass(Phong.class);
         verify(phongRepository).save(phongCaptor.capture());
-        assertThat(phongCaptor.getValue().getTrangThai()).isEqualTo(TrangThaiPhong.DANG_O);
+        assertThat(phongCaptor.getValue().getTrangThai()).isEqualTo(TrangThaiPhong.DA_DAT);
 
         assertThat(res.getTrangThai()).isEqualTo(TrangThaiDatPhong.DA_XAC_NHAN);
     }
@@ -271,5 +271,43 @@ class DatPhongServiceTest {
                 .hasMessageContaining("khong the huy");
 
         assertThat(dat.getTrangThai()).isEqualTo(TrangThaiDatPhong.DA_CHECKIN);
+    }
+
+    @Test
+    void nhanNgayDungThoiDiemThucTe() {
+        var req = taiQuayRequest();
+        req.setCheckInNgay(true);
+        when(phongRepository.findForUpdateByMaPhong(1L)).thenReturn(Optional.of(phong));
+        var res = datPhongService.datPhongTaiQuay(req);
+        assertThat(res.getTrangThai()).isEqualTo(TrangThaiDatPhong.DA_CHECKIN);
+        assertThat(phong.getTrangThai()).isEqualTo(TrangThaiPhong.DANG_O);
+        verify(datPhongRepository).existsTrungLich(eq(1L), eq(res.getNgayGioNhanDuKien()), any(), any());
+    }
+
+    @Test
+    void quaMotNgayBaMuoiPhutTinhHaiNgay() {
+        var req = taiQuayRequest();
+        req.setNgayGioTraDuKien(req.getNgayGioNhanDuKien().plusDays(1).plusMinutes(30));
+        when(phongRepository.findForUpdateByMaPhong(1L)).thenReturn(Optional.of(phong));
+        assertThat(datPhongService.datPhongTaiQuay(req).getTamTinh()).isEqualByComparingTo("800000");
+    }
+
+    @Test
+    void huyDonTuongLaiKhongGiaiPhongPhongDangO() {
+        phong.setTrangThai(TrangThaiPhong.DANG_O);
+        var dat = DatPhong.builder().phong(phong).trangThai(TrangThaiDatPhong.DA_XAC_NHAN).build();
+        when(datPhongRepository.findById(5L)).thenReturn(Optional.of(dat));
+        datPhongService.huyDonBoiLeTan(5L);
+        assertThat(phong.getTrangThai()).isEqualTo(TrangThaiPhong.DANG_O);
+    }
+
+    @Test
+    void huyMotDonVanConDonKhac() {
+        phong.setTrangThai(TrangThaiPhong.DA_DAT);
+        var dat = DatPhong.builder().phong(phong).trangThai(TrangThaiDatPhong.CHO_XAC_NHAN).build();
+        when(datPhongRepository.findById(5L)).thenReturn(Optional.of(dat));
+        when(datPhongRepository.existsByPhong_MaPhongAndTrangThaiIn(eq(1L), any())).thenReturn(true);
+        datPhongService.huyDonBoiLeTan(5L);
+        assertThat(phong.getTrangThai()).isEqualTo(TrangThaiPhong.DA_DAT);
     }
 }

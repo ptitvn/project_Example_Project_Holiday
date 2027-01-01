@@ -1,3 +1,4 @@
+import "./royal.css";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
@@ -5,7 +6,7 @@ import { getTongQuanVanHanh } from "../api/leTanApi";
 import {
   BarChart3,
   BedDouble,
-  Building2,
+  Crown,
   CalendarPlus,
   ClipboardCheck,
   Contact2,
@@ -16,7 +17,7 @@ import {
   LogOut,
   Menu,
   MessageSquareQuote,
-  Sparkles,
+  Clock3,
   TicketPercent,
   UserCog,
   Users,
@@ -74,13 +75,7 @@ export default function DashboardLayout({ title, subtitle, children }: Dashboard
     navigate("/login", { replace: true });
   }
 
-  if (!session) {
-    return <>{children}</>;
-  }
-
-  const { role, username } = session;
-
-  if (role === "KHACHHANG") {
+  if (!session || session.role === "KHACHHANG") {
     return (
       <div className="min-h-screen bg-cream flex flex-col">
         <AppNavbar />
@@ -89,50 +84,51 @@ export default function DashboardLayout({ title, subtitle, children }: Dashboard
     );
   }
 
+  const { role, username } = session;
   const currentPath = location.pathname;
 
   const navGroups: NavGroup[] =
     role === "ADMIN"
       ? [
           {
-            groupTitle: "Quản trị & Kinh doanh",
+            groupTitle: "Quản lý",
             items: [
-              { label: "Tổng quan hệ thống", to: "/admin", icon: <LayoutDashboard size={18} /> },
+              { label: "Tổng quan", to: "/admin", icon: <LayoutDashboard size={18} /> },
               { label: "Báo cáo doanh thu", to: "/admin/bao-cao-doanh-thu", icon: <BarChart3 size={18} /> },
-              { label: "Phòng & Hạng phòng", to: "/admin/phong", icon: <BedDouble size={18} /> },
+              { label: "Phòng và hạng phòng", to: "/admin/phong", icon: <BedDouble size={18} /> },
               { label: "Dịch vụ đi kèm", to: "/admin/dich-vu", icon: <HandPlatter size={18} /> },
               { label: "Mã khuyến mãi", to: "/admin/khuyen-mai", icon: <TicketPercent size={18} /> },
-              { label: "Nhân sự & Phân quyền", to: "/admin/nhan-vien", icon: <Users size={18} /> },
+              { label: "Nhân sự và phân quyền", to: "/admin/nhan-vien", icon: <Users size={18} /> },
             ],
           },
           {
-            groupTitle: "Nghiệp vụ Tiền sảnh",
+            groupTitle: "Tiền sảnh",
             items: [
-              { label: "Sơ đồ phòng trực quan", to: "/le-tan/so-do-phong", icon: <LayoutGrid size={18} /> },
+              { label: "Sơ đồ phòng", to: "/le-tan/so-do-phong", icon: <LayoutGrid size={18} /> },
               { label: "Check-in / Check-out", to: "/le-tan/nghiep-vu", icon: <KeyRound size={18} /> },
-              { label: "Duyệt đơn đặt online", to: "/le-tan/duyet-dat-phong", icon: <ClipboardCheck size={18} />, badge: pendingCount },
+              { label: "Duyệt đặt phòng", to: "/le-tan/duyet-dat-phong", icon: <ClipboardCheck size={18} />, badge: pendingCount },
               { label: "Đặt phòng tại quầy", to: "/le-tan/dat-phong-tai-quay", icon: <CalendarPlus size={18} /> },
-              { label: "Khách hàng (CRM)", to: "/le-tan/khach-hang", icon: <Contact2 size={18} /> },
-              { label: "Đánh giá & Phản hồi", to: "/le-tan/danh-gia", icon: <MessageSquareQuote size={18} /> },
+              { label: "Khách hàng", to: "/le-tan/khach-hang", icon: <Contact2 size={18} /> },
+              { label: "Đánh giá và phản hồi", to: "/le-tan/danh-gia", icon: <MessageSquareQuote size={18} /> },
             ],
           },
         ]
       : [
           {
-            groupTitle: "Nghiệp vụ Tiền sảnh",
+            groupTitle: "Tiền sảnh",
             items: [
               { label: "Bàn làm việc Lễ tân", to: "/le-tan", icon: <LayoutDashboard size={18} /> },
-              { label: "Sơ đồ phòng (Matrix)", to: "/le-tan/so-do-phong", icon: <LayoutGrid size={18} /> },
+              { label: "Sơ đồ phòng", to: "/le-tan/so-do-phong", icon: <LayoutGrid size={18} /> },
               { label: "Check-in / Check-out", to: "/le-tan/nghiep-vu", icon: <KeyRound size={18} /> },
-              { label: "Duyệt đơn đặt online", to: "/le-tan/duyet-dat-phong", icon: <ClipboardCheck size={18} />, badge: pendingCount },
+              { label: "Duyệt đặt phòng", to: "/le-tan/duyet-dat-phong", icon: <ClipboardCheck size={18} />, badge: pendingCount },
               { label: "Đặt phòng tại quầy", to: "/le-tan/dat-phong-tai-quay", icon: <CalendarPlus size={18} /> },
             ],
           },
           {
-            groupTitle: "Chăm sóc Khách hàng",
+            groupTitle: "Khách hàng",
             items: [
               { label: "Danh bạ khách hàng", to: "/le-tan/khach-hang", icon: <Contact2 size={18} /> },
-              { label: "Đánh giá & Phản hồi", to: "/le-tan/danh-gia", icon: <MessageSquareQuote size={18} /> },
+              { label: "Đánh giá và phản hồi", to: "/le-tan/danh-gia", icon: <MessageSquareQuote size={18} /> },
             ],
           },
         ];
@@ -140,7 +136,7 @@ export default function DashboardLayout({ title, subtitle, children }: Dashboard
   const initialChar = username ? username.charAt(0).toUpperCase() : "U";
 
   return (
-    <div className="flex min-h-screen bg-cream">
+    <div className="staff-layout flex min-h-screen bg-cream">
       {/* Overlay for mobile sidebar */}
       {sidebarOpen && (
         <div
@@ -162,18 +158,10 @@ export default function DashboardLayout({ title, subtitle, children }: Dashboard
             className="flex items-center gap-2.5"
             onClick={() => setSidebarOpen(false)}
           >
-            <div className="w-8 h-8 rounded-lg bg-gold/20 border border-gold/40 flex items-center justify-center text-gold">
-              <Building2 size={18} />
-            </div>
-            <div className="leading-none">
-              <span className="text-base font-serif font-bold tracking-wide text-white">
-                ROYAL <span className="text-gold">HOTEL</span>
-              </span>
-              <span className="block text-[10px] text-white/50 mt-0.5">Hệ thống Quản lý PMS</span>
-            </div>
+            <span className="rw-brand"><Crown /> Royal Hotel</span>
           </Link>
           <button
-            className="lg:hidden p-1.5 rounded-lg text-white/70 hover:bg-white/10"
+            aria-label="Đóng điều hướng" className="lg:hidden p-1.5 rounded-lg text-white/70 hover:bg-white/10"
             onClick={() => setSidebarOpen(false)}
           >
             <X size={18} />
@@ -181,23 +169,24 @@ export default function DashboardLayout({ title, subtitle, children }: Dashboard
         </div>
 
         {/* Navigation */}
-        <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5 scrollbar-hidden">
+        <nav className="flex-1 overflow-y-auto px-3 py-2.5 space-y-3 [scrollbar-width:thin] [scrollbar-color:rgba(255,255,255,0.25)_transparent]">
           {navGroups.map((group) => (
             <div key={group.groupTitle}>
-              <p className="px-3 mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-white/40">
+              <p className="px-3 mb-1 text-[10px] font-semibold uppercase tracking-wider text-white/65">
                 {group.groupTitle}
               </p>
-              <ul className="space-y-1">
+              <ul className="space-y-0.5">
                 {group.items.map((item) => {
                   const active = currentPath === item.to;
                   return (
                     <li key={item.to}>
                       <Link
+                        aria-current={active ? "page" : undefined}
                         to={item.to}
                         onClick={() => setSidebarOpen(false)}
-                        className={`flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
+                        className={`flex items-center justify-between gap-2.5 px-3 py-1.5 rounded-lg text-[13px] font-medium transition-all ${
                           active
-                            ? "bg-gold text-navy font-semibold shadow-sm"
+                            ? "bg-amber-100 text-navy font-semibold shadow-sm"
                             : "text-white/75 hover:text-white hover:bg-white/8"
                         }`}
                       >
@@ -271,7 +260,7 @@ export default function DashboardLayout({ title, subtitle, children }: Dashboard
 
           <div className="flex items-center gap-3 shrink-0">
             <div className="hidden md:flex items-center gap-2 px-3 py-1.5 bg-slate-50 border border-slate-200/80 rounded-lg text-xs font-medium text-slate-600">
-              <Sparkles size={13} className="text-gold" />
+              <Clock3 size={13} className="text-gold" />
               <RealTimeClock includeYear={false} />
             </div>
             <span className="px-2.5 py-1 bg-navy/8 text-navy rounded-md text-xs font-semibold">
@@ -280,7 +269,16 @@ export default function DashboardLayout({ title, subtitle, children }: Dashboard
           </div>
         </header>
 
-        <main className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full flex-1 animate-in fade-in">
+        <main className="p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto w-full flex-1 animate-in fade-in">
+          {currentPath === "/le-tan" && (
+            <section className="shift-banner mb-6">
+              <div>
+                <p className="rw-eyebrow">Tiền sảnh</p>
+                <h2 className="text-white font-serif text-3xl mt-2">Ca trực hôm nay</h2>
+              </div>
+              <Link className="bg-amber-100 hover:bg-white text-navy font-semibold px-4 py-3 rounded-xl" to="/le-tan/so-do-phong">Mở sơ đồ phòng →</Link>
+            </section>
+          )}
           {children}
         </main>
       </div>

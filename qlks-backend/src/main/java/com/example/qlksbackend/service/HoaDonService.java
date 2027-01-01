@@ -52,7 +52,6 @@ public class HoaDonService {
 
     /**
      * Check-in: chi thuc hien duoc khi don da "Da xac nhan". Cap nhat Phong -> DANG_O
-     * (don tai quay thi Phong da la DANG_O tu luc dat roi, cap nhat lai cung khong sao).
      */
     @Transactional
     public DatPhongResponse checkIn(Long maDatPhong) {
@@ -62,14 +61,25 @@ public class HoaDonService {
             throw new ApiException("Chi Check-in duoc don da o trang thai Da xac nhan.", "MSG02");
         }
 
-        dat.setTrangThai(TrangThaiDatPhong.DA_CHECKIN);
-        dat.setNgayGioCheckInThucTe(LocalDateTime.now());
-
         Phong phong = dat.getPhong();
-        if (phong.getTrangThai() != TrangThaiPhong.DANG_O) {
-            phong.setTrangThai(TrangThaiPhong.DANG_O);
-            phongRepository.save(phong);
+        LocalDateTime now = LocalDateTime.now();
+        if (phong.getTrangThai() == TrangThaiPhong.DANG_DON ||
+                datPhongRepository.existsByPhong_MaPhongAndTrangThaiIn(
+                        phong.getMaPhong(), List.of(TrangThaiDatPhong.DA_CHECKIN))) {
+            throw new ApiException("Phòng đang dọn hoặc đang có khách lưu trú.", "MSG02");
         }
+        if (!now.isBefore(dat.getNgayGioTraDuKien())) {
+            throw new ApiException("Đã quá giờ trả phòng dự kiến.", "MSG02");
+        }
+        if (now.isBefore(dat.getNgayGioNhanDuKien()) && datPhongRepository.existsTrungLichTruDonHienTai(
+                phong.getMaPhong(), maDatPhong, now, dat.getNgayGioNhanDuKien(),
+                List.of(TrangThaiDatPhong.DA_HUY, TrangThaiDatPhong.DA_CHECKOUT))) {
+            throw new ApiException("Không thể nhận sớm vì phòng đã có lịch đặt khác.", "MSG02");
+        }
+        dat.setTrangThai(TrangThaiDatPhong.DA_CHECKIN);
+        dat.setNgayGioCheckInThucTe(now);
+        phong.setTrangThai(TrangThaiPhong.DANG_O);
+        phongRepository.save(phong);
 
         datPhongRepository.save(dat);
         return datPhongService.toResponse(dat);

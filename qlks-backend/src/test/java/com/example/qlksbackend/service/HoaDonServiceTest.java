@@ -260,4 +260,17 @@ class HoaDonServiceTest {
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("Tu ngay phai truoc");
     }
+
+    @Test
+    void khongGiaoPhongDangCoKhach() {
+        var dat = donDangLuuTru(HinhThucThue.THEO_NGAY, LocalDateTime.now().minusMinutes(5));
+        dat.setTrangThai(TrangThaiDatPhong.DA_XAC_NHAN);
+        dat.setNgayGioCheckInThucTe(null);
+        when(datPhongRepository.findById(1L)).thenReturn(Optional.of(dat));
+        when(datPhongRepository.existsByPhong_MaPhongAndTrangThaiIn(1L,
+                List.of(TrangThaiDatPhong.DA_CHECKIN))).thenReturn(true);
+        assertThatThrownBy(() -> hoaDonService.checkIn(1L)).isInstanceOf(ApiException.class);
+        assertThat(dat.getTrangThai()).isEqualTo(TrangThaiDatPhong.DA_XAC_NHAN);
+        verify(datPhongRepository, never()).save(any());
+    }
 }

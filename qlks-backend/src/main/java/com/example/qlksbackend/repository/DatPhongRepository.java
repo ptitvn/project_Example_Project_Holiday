@@ -35,6 +35,8 @@ public interface DatPhongRepository extends JpaRepository<DatPhong, Long> {
                                          @Param("ngayGioTra") LocalDateTime ngayGioTra,
                                          @Param("trangThaiKhongChan") List<TrangThaiDatPhong> trangThaiKhongChan);
 
+    boolean existsByPhong_MaPhongAndTrangThaiIn(Long maPhong, List<TrangThaiDatPhong> trangThai);
+
     /** QL - Khach hang xem danh sach don dat phong cua chinh minh (Ngay 6, dong 24). */
     List<DatPhong> findByKhachHang_MaKHOrderByNgayGioNhanDuKienDesc(Long maKH);
 

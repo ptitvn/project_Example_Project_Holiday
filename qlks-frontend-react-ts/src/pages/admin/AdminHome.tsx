@@ -5,260 +5,156 @@ import { formatVND } from "../../components/FolioModal";
 import { listNhanVien, getRevenueGrowth } from "../../api/adminApi";
 import { getTongQuanVanHanh } from "../../api/leTanApi";
 import type { RevenueGrowth, TongQuanVanHanh } from "../../types/auth";
-import {
-  Activity,
-  ArrowRight,
-  BarChart3,
-  BedDouble,
-  ClipboardCheck,
-  DollarSign,
-  HandPlatter,
-  Loader2,
-  Star,
-  TicketPercent,
-  TrendingUp,
-  Users,
-} from "lucide-react";
+import { ArrowUpRight, BedDouble, CalendarPlus, ClipboardCheck, KeyRound,
+  LayoutGrid, RefreshCw, Star, Users, Wallet, Clock3 } from "lucide-react";
 
-const THU_LABELS = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
-function nhanThu(ngayIso: string): string {
-  const d = new Date(ngayIso + "T00:00:00");
-  return `${THU_LABELS[d.getDay()]} (${d.getDate()}/${d.getMonth() + 1})`;
+const shortcuts = [
+  ["/le-tan/dat-phong-tai-quay", "Đặt phòng", CalendarPlus],
+  ["/le-tan/so-do-phong", "Sơ đồ phòng", LayoutGrid],
+  ["/le-tan/nghiep-vu", "Nhận / trả phòng", KeyRound],
+  ["/le-tan/duyet-dat-phong", "Duyệt đơn", ClipboardCheck],
+] as const;
+
+function Revenue({ data }: { data: RevenueGrowth | null }) {
+  const days = data?.danhSachNgay ?? [];
+  const total = days.reduce((sum,d) => sum + Number(d.doanhThu), 0);
+  const max = Math.max(1, ...days.map(d => d.doanhThu));
+  const compact = new Intl.NumberFormat("vi-VN", {notation:"compact", maximumFractionDigits:1});
+  return (
+    <section className="rw-panel rw-revenue">
+      <div className="rw-between">
+        <h2>Doanh thu 7 ngày</h2>
+        <Link to="/admin/bao-cao-doanh-thu">Báo cáo <ArrowUpRight size={15}/></Link>
+      </div>
+      {data && days.length ? <>
+        <div className="rw-total">
+          <strong>{formatVND(total)}</strong>
+          <span className={data.phanTramTangTruong < 0 ? "loss" : ""}>
+            {data.phanTramTangTruong > 0 ? "+" : ""}{data.phanTramTangTruong.toLocaleString("vi-VN")}% so với 7 ngày trước
+          </span>
+        </div>
+        <div className="rw-chart">
+          {days.map(d => {
+            const date = d.ngay.slice(5,10).split("-").reverse().join("/");
+            return <div key={d.ngay} tabIndex={0} className="rw-day" aria-label={date + ", " + formatVND(d.doanhThu)}>
+              <span>{compact.format(d.doanhThu)}</span>
+              <div className="rw-plot">
+                <div className="rw-column" style={{height:(100 * d.doanhThu / max) + "%"}} />
+              </div>
+              <small>{date}</small>
+              <b>{formatVND(d.doanhThu)}</b>
+            </div>;
+          })}
+        </div>
+      </> : <p className="rw-empty">{data ? "Chưa có dữ liệu trong kỳ." : "Chưa tải được báo cáo doanh thu."}</p>}
+    </section>
+  );
+}
+
+function RoomStatus({ overview: o }: { overview: TongQuanVanHanh }) {
+  const states = [
+    ["Đang ở", o.phongDangO, "#155c50"],
+    ["Đã đặt", o.phongDaDat, "#d8a866"],
+    ["Đang dọn", o.phongDangDon, "#8496b4"],
+    ["Còn trống", o.phongTrong, "#dde9e4"],
+  ] as const;
+  let end = 0;
+  const segments = states.map(([,count,color]) => {
+    const start = end;
+    end += 100 * count / Math.max(1,o.tongSoPhong);
+    return color + " " + start + "% " + end + "%";
+  });
+  return (
+    <section className="rw-panel">
+      <div className="rw-between">
+        <h2>Tình trạng phòng</h2>
+        <Link to="/le-tan/so-do-phong">Sơ đồ <ArrowUpRight size={15}/></Link>
+      </div>
+      <div className="rw-occupancy">
+        <div className="rw-wheel" style={{background:o.tongSoPhong ? "conic-gradient("+segments.join(",")+")" : "#e4ebe8"}}>
+          <div><strong>{o.tongSoPhong}</strong>phòng</div>
+        </div>
+        <ul>{states.map(([name,count,color])=><li key={name}><i style={{background:color}}/>{name}<b>{count}</b></li>)}</ul>
+      </div>
+    </section>
+  );
 }
 
 export default function AdminHome() {
   const [overview, setOverview] = useState<TongQuanVanHanh | null>(null);
-  const [staffCount, setStaffCount] = useState<number>(0);
+  const [staff, setStaff] = useState<number | null>(null);
   const [growth, setGrowth] = useState<RevenueGrowth | null>(null);
   const [loading, setLoading] = useState(true);
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
+    let active = true;
     Promise.all([
       getTongQuanVanHanh().catch(() => null),
-      listNhanVien().catch(() => []),
+      listNhanVien().catch(() => null),
       getRevenueGrowth().catch(() => null),
-    ])
-      .then(([ov, nvs, gr]) => {
-        setOverview(ov);
-        setStaffCount(nvs.length);
-        setGrowth(gr);
-      })
-      .finally(() => setLoading(false));
-  }, []);
+    ]).then(([ov, nvs, gr]) => {
+      if (!active) return;
+      setOverview(ov);
+      setStaff(nvs?.length ?? null);
+      setGrowth(gr);
+      setLoading(false);
+    });
+    return () => { active = false; };
+  }, [reload]);
 
-  const maxDoanhThu = Math.max(1, ...(growth?.danhSachNgay.map((d) => d.doanhThu) ?? [1]));
-
+  const o = overview;
+  const metrics = [
+    ["Doanh thu tháng", o ? formatVND(o.doanhThuThangNay) : "—", o ? "Hôm nay · " + formatVND(o.doanhThuHomNay) : "", Wallet, "/admin/bao-cao-doanh-thu"],
+    ["Công suất phòng", o ? o.congSuatPhanTram + "%" : "—", o ? o.phongDangO + " / " + o.tongSoPhong + " phòng đang ở" : "", BedDouble, "/le-tan/so-do-phong"],
+    ["Điểm đánh giá", o?.tongSoDanhGia ? o.diemDanhGiaTrungBinh + " / 5" : "—", o ? o.tongSoDanhGia + " lượt đánh giá" : "", Star, "/le-tan/danh-gia"],
+    ["Nhân sự", staff ?? "—", staff === null ? "Chưa tải được nhân sự" : "Xem danh sách nhân viên", Users, "/admin/nhan-vien"],
+  ] as const;
   return (
-    <DashboardLayout
-      title="Tổng quan Quản trị khách sạn"
-      subtitle="Giám sát chỉ số kinh doanh, công suất phòng và nhật ký vận hành theo thời gian thực"
-    >
-      <div className="space-y-6">
-        {/* Top Metrics */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-          <MetricTile
-            label="Doanh thu tháng này"
-            value={loading ? "..." : formatVND(overview?.doanhThuThangNay ?? 0)}
-            sub={`Hôm nay: ${formatVND(overview?.doanhThuHomNay ?? 0)}`}
-            icon={<DollarSign size={20} />}
-            accent="bg-navy text-gold"
-          />
-          <MetricTile
-            label="Công suất lấp đầy"
-            value={loading ? "..." : `${overview?.congSuatPhanTram ?? 0}%`}
-            sub={`${overview?.phongDangO ?? 0} đang ở / ${overview?.tongSoPhong ?? 0} phòng`}
-            icon={<BedDouble size={20} />}
-            accent="bg-emerald-100 text-emerald-700"
-          />
-          <MetricTile
-            label="Đánh giá khách hàng"
-            value={loading ? "..." : `${overview?.diemDanhGiaTrungBinh ?? 0} / 5.0`}
-            sub={`${overview?.tongSoDanhGia ?? 0} lượt nhận xét thực tế`}
-            icon={<Star size={20} />}
-            accent="bg-amber-100 text-amber-700"
-          />
-          <MetricTile
-            label="Nhân sự & Đơn chờ"
-            value={loading ? "..." : `${staffCount} nhân sự`}
-            sub={`${overview?.donChoXacNhan ?? 0} đơn online đang chờ duyệt`}
-            icon={<Users size={20} />}
-            accent="bg-blue-100 text-blue-700"
-          />
-        </div>
-
-        {/* Quick Modules Grid */}
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-          <QuickModule to="/admin/phong" icon={<BedDouble size={18} />} label="Phòng & Bảng giá" />
-          <QuickModule to="/admin/dich-vu" icon={<HandPlatter size={18} />} label="Dịch vụ đi kèm" />
-          <QuickModule to="/admin/khuyen-mai" icon={<TicketPercent size={18} />} label="Mã khuyến mãi" />
-          <QuickModule to="/admin/nhan-vien" icon={<Users size={18} />} label="Nhân sự" />
-          <QuickModule to="/admin/bao-cao-doanh-thu" icon={<BarChart3 size={18} />} label="Báo cáo doanh thu" />
-          <QuickModule to="/le-tan/duyet-dat-phong" icon={<ClipboardCheck size={18} />} label="Duyệt đơn online" />
-        </div>
-
-        {/* 7-Day Revenue Chart + Live Activity Feed */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Revenue Chart */}
-          <div className="lg:col-span-7 card-surface p-6 flex flex-col justify-between">
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-              <div>
-                <h2 className="text-base font-bold text-navy">Biểu đồ doanh thu 7 ngày gần nhất</h2>
-                <p className="text-xs text-slate-500">Tổng hợp từ các hoá đơn đã quyết toán</p>
-              </div>
-              {growth && (
-                <span
-                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold ${
-                    growth.phanTramTangTruong >= 0
-                      ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                      : "bg-red-50 text-red-600 border border-red-200"
-                  }`}
-                >
-                  <TrendingUp size={14} className={growth.phanTramTangTruong < 0 ? "rotate-180" : ""} />
-                  {growth.phanTramTangTruong >= 0 ? "+" : ""}
-                  {growth.phanTramTangTruong}% so với 7 ngày trước
-                </span>
-              )}
-            </div>
-
-            {loading ? (
-              <div className="h-56 flex items-center justify-center text-slate-400">
-                <Loader2 className="animate-spin" size={26} />
-              </div>
-            ) : (
-              <div className="space-y-3">
-                <div className="h-52 flex items-end gap-3 pt-6 px-1">
-                  {(growth?.danhSachNgay ?? []).map((d) => {
-                    const pct = d.doanhThu > 0 ? Math.max(8, Math.round((d.doanhThu / maxDoanhThu) * 100)) : 3;
-                    return (
-                      <div key={d.ngay} className="flex-1 h-full flex flex-col justify-end items-center gap-1.5 group">
-                        <span className="text-[10px] font-semibold text-slate-600 whitespace-nowrap">
-                          {d.doanhThu > 0 ? `${(d.doanhThu / 1000).toLocaleString("vi-VN")}k` : "0"}
-                        </span>
-                        <div className="w-full flex-1 bg-slate-100 rounded-t-lg flex items-end overflow-hidden">
-                          <div
-                            className={`w-full rounded-t-lg transition-all duration-500 ${
-                              d.doanhThu > 0 ? "bg-navy group-hover:bg-gold" : "bg-slate-200"
-                            }`}
-                            style={{ height: `${pct}%` }}
-                            title={`${d.ngay}: ${formatVND(d.doanhThu)}`}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 text-[11px] font-medium text-slate-500">
-                  {(growth?.danhSachNgay ?? []).map((d) => (
-                    <span key={d.ngay} className="flex-1 text-center truncate">
-                      {nhanThu(d.ngay)}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div className="pt-4 mt-4 border-t border-slate-100 flex justify-end">
-              <Link
-                to="/admin/bao-cao-doanh-thu"
-                className="text-xs font-semibold text-navy hover:text-gold inline-flex items-center gap-1"
-              >
-                Xem báo cáo chi tiết & Xuất Excel <ArrowRight size={14} />
-              </Link>
-            </div>
+    <DashboardLayout title="Tổng quan khách sạn">
+      <div className="rw-admin" aria-busy={loading}>
+        <div className="rw-head">
+          <div><p className="rw-eyebrow">Royal Hotel</p><h2>Hoạt động hôm nay</h2></div>
+          <div className="rw-actions">
+            <button aria-label="Làm mới dữ liệu" title="Làm mới dữ liệu" disabled={loading} onClick={()=>{setLoading(true);setReload(n=>n+1);}}>
+              <RefreshCw size={17} className={loading ? "animate-spin" : ""}/>
+            </button>
+            <Link to="/le-tan/duyet-dat-phong"><ClipboardCheck size={17}/>Đơn chờ duyệt {o && <b>{o.donChoXacNhan}</b>}</Link>
           </div>
-
-          {/* Real Live Activity Feed */}
-          <div className="lg:col-span-5 card-surface p-6 flex flex-col">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-4 mb-4">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-navy/8 text-navy flex items-center justify-center">
-                  <Activity size={17} />
-                </div>
-                <div>
-                  <h2 className="text-base font-bold text-navy">Nhật ký hoạt động thực tế</h2>
-                  <p className="text-xs text-slate-500">Đặt phòng, Check-in/out & Đánh giá mới nhất</p>
-                </div>
-              </div>
+        </div>
+        {!loading && !o && <p role="alert">Không tải được dữ liệu vận hành. Hãy thử làm mới.</p>}
+        <div className="rw-metrics">
+          {metrics.map(([label,value,note,Icon,to])=>(
+            <Link to={to} key={label}>
+              <div><Icon size={17}/>{label}</div>
+              <strong>{loading ? "…" : value}</strong>
+              <small>{loading ? "Đang tải…" : note}</small>
+            </Link>
+          ))}
+        </div>
+        <div className="rw-row">
+          <Revenue data={growth}/>
+          {o ? <RoomStatus overview={o}/> : <div className="rw-panel rw-empty">{loading ? "Đang tải…" : "Chưa tải được tình trạng phòng."}</div>}
+        </div>
+        <div className="rw-row">
+          <section className="rw-panel">
+            <div className="rw-between"><h2>Hoạt động gần đây</h2><Clock3 size={17}/></div>
+            <ul className="rw-events">
+              {o?.hoatDongGanDay.map((item,i)=><li key={i}>
+                <div><strong>{item.tieuDe}</strong><p>{item.moTa}</p></div>
+                <time>{item.thoiGian && new Date(item.thoiGian).toLocaleString("vi-VN",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})}</time>
+              </li>)}
+            </ul>
+            {!o?.hoatDongGanDay.length && <p className="rw-empty">{loading ? "Đang tải…" : o ? "Chưa có hoạt động." : "Chưa tải được hoạt động."}</p>}
+          </section>
+          <section className="rw-panel">
+            <h2>Thao tác nhanh</h2>
+            <div className="rw-shortcuts">
+              {shortcuts.map(([to,label,Icon])=><Link key={to} to={to}><Icon size={20}/>{label}</Link>)}
             </div>
-
-            {loading ? (
-              <div className="py-14 flex justify-center text-slate-400">
-                <Loader2 className="animate-spin" size={24} />
-              </div>
-            ) : !overview || overview.hoatDongGanDay.length === 0 ? (
-              <p className="text-sm text-slate-400 py-12 text-center">
-                Chưa có hoạt động giao dịch nào được ghi nhận.
-              </p>
-            ) : (
-              <div className="space-y-3 overflow-y-auto max-h-[320px] pr-1">
-                {overview.hoatDongGanDay.map((ev, idx) => (
-                  <div
-                    key={idx}
-                    className="p-3 rounded-xl bg-slate-50 border border-slate-200/70 flex items-start justify-between gap-3"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-navy">{ev.tieuDe}</p>
-                      <p className="text-xs text-slate-600 truncate mt-0.5">{ev.moTa}</p>
-                    </div>
-                    <span className="text-[11px] text-slate-400 shrink-0 whitespace-nowrap">
-                      {ev.thoiGian
-                        ? new Date(ev.thoiGian).toLocaleString("vi-VN", {
-                            day: "2-digit",
-                            month: "2-digit",
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })
-                        : ""}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          </section>
         </div>
       </div>
     </DashboardLayout>
-  );
-}
-
-function MetricTile({
-  label,
-  value,
-  sub,
-  icon,
-  accent,
-}: {
-  label: string;
-  value: string;
-  sub: string;
-  icon: React.ReactNode;
-  accent: string;
-}) {
-  return (
-    <div className="card-surface p-5 flex items-start justify-between gap-3">
-      <div className="min-w-0">
-        <p className="text-xs font-semibold text-slate-500">{label}</p>
-        <p className="text-2xl font-bold text-navy mt-1 truncate">{value}</p>
-        <p className="text-xs text-slate-400 mt-1 truncate">{sub}</p>
-      </div>
-      <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${accent}`}>
-        {icon}
-      </div>
-    </div>
-  );
-}
-
-function QuickModule({ to, icon, label }: { to: string; icon: React.ReactNode; label: string }) {
-  return (
-    <Link
-      to={to}
-      className="card-surface p-3.5 hover:border-navy/30 hover:shadow-xs transition-all flex items-center gap-2.5 text-xs font-semibold text-navy"
-    >
-      <span className="w-8 h-8 rounded-lg bg-slate-100 text-navy flex items-center justify-center shrink-0">
-        {icon}
-      </span>
-      <span className="truncate">{label}</span>
-    </Link>
   );
 }

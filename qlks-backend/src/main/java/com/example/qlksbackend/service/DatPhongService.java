@@ -65,11 +65,15 @@ public class DatPhongService {
      */
     @Transactional
     public DatPhongResponse datPhongOnline(String tenDangNhap, DatPhongOnlineRequest req) {
+        Phong phong = phongRepository.findForUpdateByMaPhong(req.getMaPhong())
+                .orElseThrow(() -> new ApiException("Không tìm thấy phòng.", "MSG02"));
         KhachHang khachHang = khachHangRepository.findByTaiKhoan_TenDangNhap(tenDangNhap)
                 .orElseThrow(() -> new ApiException("Khong tim thay ho so khach hang.", "MSG02"));
 
-        Phong phong = timPhong(req.getMaPhong());
         validateKhoangThoiGian(req.getNgayGioNhanDuKien(), req.getNgayGioTraDuKien());
+        if (req.getNgayGioNhanDuKien().isBefore(LocalDateTime.now().withSecond(0).withNano(0))) {
+            throw new ApiException("Giờ nhận phòng đã qua. Vui lòng chọn lại.", "MSG02");
+        }
         chanNeuTrungLich(phong.getMaPhong(), req.getNgayGioNhanDuKien(), req.getNgayGioTraDuKien());
 
         DatPhong dat = DatPhong.builder()
@@ -95,32 +99,42 @@ public class DatPhongService {
 
     /**
      * QL - Le tan dat phong tai quay cho khach vang lai (khong can tai khoan).
-     * Khach da co mat truc tiep -> cap nhat Phong.trangThai = DANG_O ngay khi dat thanh cong.
+     * Chỉ chuyển sang DANG_O khi khách nhận phòng ngay.
      * (Task Breakdown - Ngay 6, dong 21)
      */
     @Transactional
     public DatPhongResponse datPhongTaiQuay(DatPhongTaiQuayRequest req) {
-        Phong phong = timPhong(req.getMaPhong());
-        validateKhoangThoiGian(req.getNgayGioNhanDuKien(), req.getNgayGioTraDuKien());
-        chanNeuTrungLich(phong.getMaPhong(), req.getNgayGioNhanDuKien(), req.getNgayGioTraDuKien());
-
+        Phong phong = phongRepository.findForUpdateByMaPhong(req.getMaPhong())
+                .orElseThrow(() -> new ApiException("Không tìm thấy phòng.", "MSG02"));
         boolean nhanNgay = Boolean.TRUE.equals(req.getCheckInNgay());
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime nhan = nhanNgay ? now : req.getNgayGioNhanDuKien();
+        validateKhoangThoiGian(nhan, req.getNgayGioTraDuKien());
+        if (nhan.isBefore(now.withSecond(0).withNano(0))) {
+            throw new ApiException("Giờ nhận phòng đã qua.", "MSG02");
+        }
+        if (nhanNgay && phong.getTrangThai() != TrangThaiPhong.TRONG) {
+            throw new ApiException("Phòng chưa sẵn sàng để nhận ngay.", "MSG02");
+        }
+        chanNeuTrungLich(phong.getMaPhong(), nhan, req.getNgayGioTraDuKien());
         DatPhong dat = DatPhong.builder()
                 .phong(phong)
                 .hoTenKhach(req.getHoTenKhach())
                 .soDienThoaiKhach(req.getSoDienThoaiKhach())
                 .hinhThucThue(req.getHinhThucThue())
-                .ngayGioNhanDuKien(req.getNgayGioNhanDuKien())
+                .ngayGioNhanDuKien(nhan)
                 .ngayGioTraDuKien(req.getNgayGioTraDuKien())
                 .trangThai(nhanNgay ? TrangThaiDatPhong.DA_CHECKIN : TrangThaiDatPhong.DA_XAC_NHAN)
-                .ngayGioCheckInThucTe(nhanNgay ? LocalDateTime.now() : null)
+                .ngayGioCheckInThucTe(nhanNgay ? now : null)
                 .ghiChu(req.getGhiChu())
                 .ngayTao(LocalDateTime.now())
                 .build();
         datPhongRepository.save(dat);
 
-        phong.setTrangThai(TrangThaiPhong.DANG_O);
-        phongRepository.save(phong);
+        if (phong.getTrangThai() == TrangThaiPhong.TRONG) {
+            phong.setTrangThai(nhanNgay ? TrangThaiPhong.DANG_O : TrangThaiPhong.DA_DAT);
+            phongRepository.save(phong);
+        }
 
         return toResponse(dat);
     }
@@ -163,11 +177,7 @@ public class DatPhongService {
         dat.setTrangThai(TrangThaiDatPhong.DA_HUY);
         datPhongRepository.save(dat);
 
-        // Tra lai trang thai TRONG neu phong dang o trang thai DA_DAT
-        if (dat.getPhong().getTrangThai() == TrangThaiPhong.DA_DAT) {
-            dat.getPhong().setTrangThai(TrangThaiPhong.TRONG);
-            phongRepository.save(dat.getPhong());
-        }
+        capNhatSauHuy(dat.getPhong());
     }
 
     /**
@@ -212,11 +222,7 @@ public class DatPhongService {
         dat.setTrangThai(TrangThaiDatPhong.DA_HUY);
         datPhongRepository.save(dat);
 
-        // Neu don lam Phong chuyen DANG_O hoac DA_DAT thi tra lai TRONG khi huy.
-        if (dat.getPhong().getTrangThai() == TrangThaiPhong.DANG_O || dat.getPhong().getTrangThai() == TrangThaiPhong.DA_DAT) {
-            dat.getPhong().setTrangThai(TrangThaiPhong.TRONG);
-            phongRepository.save(dat.getPhong());
-        }
+        capNhatSauHuy(dat.getPhong());
     }
 
     /**
@@ -311,6 +317,14 @@ public class DatPhongService {
 
     // ---------------------------------------------------------------------
 
+    private void capNhatSauHuy(Phong phong) {
+        if (phong.getTrangThai() == TrangThaiPhong.DA_DAT &&
+                !datPhongRepository.existsByPhong_MaPhongAndTrangThaiIn(phong.getMaPhong(), TRANG_THAI_DUOC_HUY)) {
+            phong.setTrangThai(TrangThaiPhong.TRONG);
+            phongRepository.save(phong);
+        }
+    }
+
     private void validateKhoangThoiGian(LocalDateTime ngayGioNhan, LocalDateTime ngayGioTra) {
         if (ngayGioNhan == null || ngayGioTra == null) {
             throw new ApiException("Vui long nhap day du ngay gio nhan va ngay gio tra.", "MSG02");
@@ -339,7 +353,7 @@ public class DatPhongService {
             long soGio = Math.max(1, (long) Math.ceil(khoang.toMinutes() / 60.0));
             return lp.getGiaTheoGio().multiply(BigDecimal.valueOf(soGio));
         }
-        long soNgay = Math.max(1, (long) Math.ceil(khoang.toHours() / 24.0));
+        long soNgay = Math.max(1, (long) Math.ceil(khoang.toMinutes() / 1440.0));
         return lp.getGiaTheoNgay().multiply(BigDecimal.valueOf(soNgay));
     }
 

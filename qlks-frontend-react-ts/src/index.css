@@ -120,3 +120,42 @@
     display: none;
   }
 }
+
+@layer components {
+  .auth-page { min-height: 100dvh; display: grid; background: #fffcf6; }
+  .auth-scene, .shift-banner {
+    display: flex; position: relative; justify-content: space-between;
+    background: #113339 center / cover; color: white; gap: 1.5rem;
+  }
+  .auth-scene { flex-direction: column; padding: clamp(1.5rem,5vw,6rem); min-height: 13rem; }
+  .auth-scene::before {
+    content: ""; position: absolute; inset: 0;
+    background: linear-gradient(180deg,#071d28b3,transparent 38%,#071d28eb);
+  }
+  .auth-content { padding: clamp(1.4rem,5vw,5rem); display: grid; place-items: center; }
+  .auth-content .input-field { min-height: 46px; }
+  .hotel-hero {
+    background: linear-gradient(90deg,#031c26ed,#10292c80 61%,#10292c22),
+      url('/hotel/1542314831-068cd1dbfeeb.jpg') center 55% / cover;
+  }
+  .staff-layout aside { background: linear-gradient(165deg,#112e36,#0c222c); }
+  .staff-layout main { min-width: 0; }
+  .shift-banner {
+    flex-wrap: wrap; align-items: center; border-radius: 1.1rem; padding: clamp(1.3rem,3vw,2.5rem);
+    background: linear-gradient(95deg,#092933fa,#0a303be6 42%,#0a303b55),url('/hotel/1566073771259-6a8506099945.jpg') center 54% / cover;
+  }
+  .card-surface { box-shadow: 0 5px 24px #10293109; border-color: #15364017; }
+  .btn-primary { box-shadow: 0 3px 8px #0929331a; }
+  .input-field { min-width: 0; }
+  @media (min-width:1024px) {
+    .auth-page { grid-template-columns: 46% 54%; }
+    .auth-scene { position: sticky; top: 0; height: 100dvh; }
+  }
+  @media (max-width:640px) {
+    .auth-scene::before { background: #071d288c; }
+    .input-field { font-size: 16px; }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; }
+}

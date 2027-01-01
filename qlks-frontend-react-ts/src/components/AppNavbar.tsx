@@ -1,13 +1,23 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useNavigate, Link, useLocation } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
-import { Building2, CalendarCheck, Home, LogOut, Menu, Search, Star, User, X } from "lucide-react";
+import { Building2, Crown, CalendarCheck, Home, LogOut, Menu, Search, Star, User, X } from "lucide-react";
 
 export default function AppNavbar() {
   const { session, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  const home = location.pathname === "/" || location.pathname === "/khach-hang";
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    if (!home) return;
+    function update() { setScrolled(window.scrollY > 40); }
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+    return () => window.removeEventListener("scroll", update);
+  }, [home]);
 
   function handleLogout() {
     logout();
@@ -22,14 +32,14 @@ export default function AppNavbar() {
   ];
 
   return (
-    <nav className="bg-navy text-white sticky top-0 z-50 border-b border-white/10 shadow-md">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+    <nav data-landing={home} data-solid={scrolled || mobileOpen} className="bg-navy text-white sticky top-0 z-50 border-b border-white/10 shadow-md">
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2">
         <Link
           to={session ? (session.role === "KHACHHANG" ? "/khach-hang" : session.role === "LETAN" ? "/le-tan" : "/admin") : "/"}
-          className="flex items-center gap-2.5 shrink-0"
+          className="rh-brand flex items-center gap-2.5 shrink-0"
         >
-          <div className="w-9 h-9 rounded-lg bg-gold/20 border border-gold/40 flex items-center justify-center text-gold">
-            <Building2 size={19} />
+          <div className="w-9 h-9 rounded-lg bg-gold/20 border border-gold/40 hidden min-[370px]:flex items-center justify-center text-gold">
+            {home ? <Crown size={22} /> : <Building2 size={19} />}
           </div>
           <div className="flex flex-col leading-none">
             <span className="text-lg font-serif font-bold tracking-wide text-white">
@@ -39,8 +49,16 @@ export default function AppNavbar() {
           </div>
         </Link>
 
+        {home && !session && (
+          <div className="rh-links hidden lg:flex gap-8 text-sm font-medium">
+            <a href="#kham-pha">Khám phá</a>
+            <a href="#hang-phong">Hạng phòng</a>
+            <a href="#trai-nghiem">Trải nghiệm</a>
+          </div>
+        )}
+
         {session && session.role === "KHACHHANG" && (
-          <div className="hidden md:flex items-center gap-1">
+          <div className="hidden xl:flex items-center gap-1">
             {navLinks.map((item) => {
               const active = location.pathname === item.to;
               return (
@@ -62,6 +80,13 @@ export default function AppNavbar() {
         )}
 
         <div className="flex items-center gap-2.5">
+          {!session && (
+            <div className="flex items-center gap-3 text-xs sm:text-sm font-semibold">
+              <Link to="/khach-hang/dat-phong" className="hidden sm:block hover:text-gold">Tìm phòng</Link>
+              <Link to="/login" className="hover:text-gold">Đăng nhập</Link>
+              <Link to="/register" className="rounded-lg bg-amber-200 px-2 sm:px-4 py-2 text-navy hover:bg-amber-100">Đăng ký</Link>
+            </div>
+          )}
           {session && (
             <>
               <Link
@@ -86,7 +111,7 @@ export default function AppNavbar() {
               </button>
 
               <button
-                className="md:hidden p-2 rounded-lg hover:bg-white/10 text-white"
+                className="xl:hidden p-2 rounded-lg hover:bg-white/10 text-white"
                 onClick={() => setMobileOpen((v) => !v)}
                 aria-label="Mở menu"
               >
@@ -99,7 +124,7 @@ export default function AppNavbar() {
 
       {/* Mobile menu */}
       {mobileOpen && session && (
-        <div className="md:hidden border-t border-white/10 bg-navy-light px-4 py-3 space-y-1">
+        <div className="xl:hidden border-t border-white/10 bg-navy-light px-4 py-3 space-y-1">
           {session.role === "KHACHHANG" &&
             navLinks.map((item) => (
               <Link

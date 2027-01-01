@@ -1,5 +1,7 @@
-import { useEffect, useState, type FormEvent } from "react";
+import RoomImage from "../../components/RoomImage";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { useAuth } from "../../auth/AuthContext";
 import DashboardLayout from "../../components/DashboardLayout";
 import Modal from "../../components/Modal";
 import { useToast } from "../../components/Toast";
@@ -10,33 +12,40 @@ import { ApiClientError } from "../../api/client";
 import type { HinhThucThue, LoaiPhong, Phong } from "../../types/auth";
 import { AlertCircle, BedDouble, Calendar, Filter, Loader2, RotateCcw, Search, Users } from "lucide-react";
 
-function localDateTimeOffset(days: number, hour: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + days);
-  d.setHours(hour, 0, 0, 0);
-  const pad = (n: number) => n.toString().padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:00`;
-}
+import { defaultStay, hotelNow, stayError } from "./stay";
 
 export default function TimVaDatPhongPage() {
+  const { session } = useAuth();
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
   const [loaiPhongs, setLoaiPhongs] = useState<LoaiPhong[]>([]);
   const [maLoaiPhong, setMaLoaiPhong] = useState<string>(searchParams.get("maLoaiPhong") || "");
   const [soNguoi, setSoNguoi] = useState<string>(searchParams.get("soNguoi") || "");
   const [giaToiDa, setGiaToiDa] = useState<string>("");
-  const [soPhong, setSoPhong] = useState<string>("");
+  const [soPhong, setSoPhong] = useState<string>(searchParams.get("soPhong") || "");
   const [ngayGioNhan, setNgayGioNhan] = useState<string>(
-    searchParams.get("nhan") || localDateTimeOffset(0, Math.min(22, new Date().getHours() + 2))
+    searchParams.get("nhan") || defaultStay().start
   );
   const [ngayGioTra, setNgayGioTra] = useState<string>(
-    searchParams.get("tra") || localDateTimeOffset(1, 12)
+    searchParams.get("tra") || defaultStay().end
   );
 
   const [items, setItems] = useState<Phong[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [phongDangDat, setPhongDangDat] = useState<Phong | null>(null);
+
+  const requestId = useRef(0);
+  const [dirty, setDirty] = useState(false);
+
+  function invalidate() {
+    requestId.current++;
+    setDirty(true);
+    setLoading(false);
+    setItems([]);
+    setError(null);
+  }
 
   async function runSearch(overrides?: {
     soPhong?: string;
@@ -53,6 +62,15 @@ export default function TimVaDatPhongPage() {
     const nhan = overrides?.ngayGioNhan ?? ngayGioNhan;
     const tra = overrides?.ngayGioTra ?? ngayGioTra;
 
+    const id = ++requestId.current;
+    setDirty(false);
+    setItems([]);
+    const issue = stayError(nhan, tra);
+    if (issue) {
+      setLoading(false);
+      setError(issue);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -65,11 +83,11 @@ export default function TimVaDatPhongPage() {
         ngayGioNhan: nhan ? (nhan.length === 16 ? `${nhan}:00` : nhan) : undefined,
         ngayGioTra: tra ? (tra.length === 16 ? `${tra}:00` : tra) : undefined,
       });
-      setItems(data);
+      if (id === requestId.current) setItems(data);
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Không tìm kiếm được phòng.");
+      if (id === requestId.current) setError(err instanceof ApiClientError ? err.message : "Không tìm kiếm được phòng.");
     } finally {
-      setLoading(false);
+      if (id === requestId.current) setLoading(false);
     }
   }
 
@@ -81,14 +99,22 @@ export default function TimVaDatPhongPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  function selectRoom(room: Phong) {
+    if (session) return setPhongDangDat(room);
+    const filters = new URLSearchParams({
+      nhan: ngayGioNhan, tra: ngayGioTra, maLoaiPhong, soNguoi, soPhong: room.soPhong,
+    });
+    navigate("/login", { state: { booking: filters.toString() } });
+  }
+
   function handleSearch(e: FormEvent) {
     e.preventDefault();
     runSearch();
   }
 
   function handleReset() {
-    const defNhan = localDateTimeOffset(0, Math.min(22, new Date().getHours() + 2));
-    const defTra = localDateTimeOffset(1, 12);
+    const defNhan = defaultStay().start;
+    const defTra = defaultStay().end;
     setSoPhong("");
     setMaLoaiPhong("");
     setSoNguoi("");
@@ -108,15 +134,13 @@ export default function TimVaDatPhongPage() {
   return (
     <DashboardLayout title="Tìm & Đặt phòng">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-6">
-        <div>
-          <h1 className="text-2xl font-bold text-navy">Tìm & Đặt phòng trực tuyến</h1>
-          <p className="text-sm text-slate-500 mt-0.5">
-            Hệ thống tự động kiểm tra lịch trống theo khung thời gian bạn chọn để không bị trùng đơn.
-          </p>
-        </div>
+        <header className="rounded-2xl bg-navy px-6 py-6 sm:px-8 sm:py-8 text-white shadow-luxury">
+          <p className="text-xs uppercase tracking-[0.2em] text-amber-200">Royal Hotel</p>
+          <h1 className="mt-2 text-2xl sm:text-4xl font-serif text-white">Chọn phòng cho kỳ nghỉ</h1>
+          <p className="mt-2 text-sm text-slate-200">Lịch phòng theo giờ Việt Nam (GMT+7). Thanh toán tại khách sạn.</p>
+        </header>
 
-        {/* Multi-criteria Search Form */}
-        <form onSubmit={handleSearch} className="card-surface p-5 space-y-4">
+        <form onSubmit={handleSearch} onChange={invalidate} className="card-surface p-4 sm:p-6 space-y-5">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
             <div className="space-y-1">
               <label className="text-xs font-semibold text-slate-700 flex items-center gap-1">
@@ -125,7 +149,7 @@ export default function TimVaDatPhongPage() {
               <input
                 type="datetime-local"
                 className="input-field"
-                value={ngayGioNhan}
+                min={hotelNow()} aria-label="Nhận phòng" value={ngayGioNhan}
                 onChange={(e) => setNgayGioNhan(e.target.value)}
               />
             </div>
@@ -137,7 +161,7 @@ export default function TimVaDatPhongPage() {
               <input
                 type="datetime-local"
                 className="input-field"
-                value={ngayGioTra}
+                min={ngayGioNhan} aria-label="Trả phòng" value={ngayGioTra}
                 onChange={(e) => setNgayGioTra(e.target.value)}
               />
             </div>
@@ -166,7 +190,7 @@ export default function TimVaDatPhongPage() {
                 onChange={(e) => setSoNguoi(e.target.value)}
               >
                 <option value="">Không giới hạn</option>
-                {[1, 2, 3, 4, 5].map((n) => (
+                {[1, 2, 3, 4, 5, 6].map((n) => (
                   <option key={n} value={n}>
                     Từ {n} khách trở lên
                   </option>
@@ -175,24 +199,24 @@ export default function TimVaDatPhongPage() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-t border-slate-100 pt-4">
+            <div className="grid sm:grid-cols-2 gap-3">
               <input
                 type="text"
                 placeholder="Số phòng (vd: 201)..."
                 value={soPhong}
                 onChange={(e) => setSoPhong(e.target.value)}
-                className="input-field w-44 py-2 text-xs"
+                className="input-field min-w-0"
               />
               <select
                 value={giaToiDa}
                 onChange={(e) => setGiaToiDa(e.target.value)}
-                className="input-field w-48 py-2 text-xs"
+                className="input-field min-w-0"
               >
                 <option value="">Mọi mức giá / ngày</option>
-                <option value="600000">Dưới 600.000đ / ngày</option>
-                <option value="1000000">Dưới 1.000.000đ / ngày</option>
-                <option value="1500000">Dưới 1.500.000đ / ngày</option>
+                <option value="600000">Tối đa 600.000đ / ngày</option>
+                <option value="1000000">Tối đa 1.000.000đ / ngày</option>
+                <option value="1500000">Tối đa 1.500.000đ / ngày</option>
               </select>
             </div>
 
@@ -200,20 +224,22 @@ export default function TimVaDatPhongPage() {
               <button type="button" onClick={handleReset} className="btn-secondary py-2 px-3 text-xs">
                 <RotateCcw size={14} /> Đặt lại
               </button>
-              <button type="submit" className="btn-primary py-2 px-5 text-xs">
-                <Filter size={14} /> Lọc phòng trống ({items.length})
+              <button type="submit" className="btn-primary grow text-sm">
+                <Filter size={14} /> Tìm phòng
               </button>
             </div>
           </div>
         </form>
 
         {error && (
-          <div className="p-4 bg-red-50 border border-red-200 rounded-xl text-red-700 text-sm flex items-center gap-2.5">
+          <div role="alert" className="p-4 bg-red-50 border border-red-200 rounded-xl text-red-700 text-sm flex items-center gap-2.5">
             <AlertCircle size={18} /> {error}
           </div>
         )}
 
-        {loading ? (
+        {dirty ? (
+          <p role="status" className="text-center text-slate-600 py-6">Bạn đã đổi điều kiện tìm kiếm. Bấm “Tìm phòng” để cập nhật lịch trống.</p>
+        ) : error ? null : loading ? (
           <div className="py-20 flex flex-col items-center justify-center gap-3 text-slate-400">
             <Loader2 className="animate-spin" size={30} />
             <p className="text-sm">Đang kiểm tra phòng trống...</p>
@@ -226,12 +252,15 @@ export default function TimVaDatPhongPage() {
             </p>
           </div>
         ) : (
+          <section>
+          <h2 className="mb-4 text-lg">{items.length} phòng phù hợp</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {items.map((p) => (
               <div
                 key={p.maPhong}
-                className="card-surface p-5 flex flex-col justify-between gap-4 hover:shadow-md transition-shadow"
+                className="card-surface group overflow-hidden p-5 flex flex-col justify-between gap-4 hover:shadow-luxury hover:border-gold/50 transition-all"
               >
+                <div className="-mx-5 -mt-5"><RoomImage id={p.loaiPhong.maLoaiPhong} /></div>
                 <div className="space-y-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2.5">
@@ -245,8 +274,8 @@ export default function TimVaDatPhongPage() {
                         </p>
                       </div>
                     </div>
-                    <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                      Còn trống
+                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap shrink-0">
+                      Trống theo lịch
                     </span>
                   </div>
 
@@ -260,22 +289,23 @@ export default function TimVaDatPhongPage() {
 
                   <div className="grid grid-cols-2 gap-3 p-3 rounded-xl bg-slate-50 border border-slate-100">
                     <div>
-                      <span className="text-[11px] text-slate-400 block">Theo ngày</span>
+                      <span className="text-xs text-slate-600 block">Theo ngày</span>
                       <strong className="text-sm text-navy">{formatVND(p.loaiPhong.giaTheoNgay)}</strong>
                     </div>
                     <div>
-                      <span className="text-[11px] text-slate-400 block">Theo giờ</span>
+                      <span className="text-xs text-slate-600 block">Theo giờ</span>
                       <strong className="text-sm text-navy">{formatVND(p.loaiPhong.giaTheoGio)}</strong>
                     </div>
                   </div>
                 </div>
 
-                <button onClick={() => setPhongDangDat(p)} className="btn-primary w-full py-2.5">
-                  Đặt phòng này
+                <button onClick={() => selectRoom(p)} className="btn-primary w-full py-2.5">
+                  {session ? "Đặt phòng này" : "Đăng nhập để đặt phòng"}
                 </button>
               </div>
             ))}
           </div>
+          </section>
         )}
       </div>
 
@@ -314,8 +344,8 @@ function DatPhongModal({
 
   const donGia = hinhThucThue === "THEO_GIO" ? phong.loaiPhong.giaTheoGio : phong.loaiPhong.giaTheoNgay;
   const soDon = (() => {
-    const ms = new Date(ngayGioTra).getTime() - new Date(ngayGioNhan).getTime();
-    if (ms <= 0) return 0;
+    const ms = Date.parse(ngayGioTra + "Z") - Date.parse(ngayGioNhan + "Z");
+    if (!Number.isFinite(ms) || ms <= 0) return 0;
     return hinhThucThue === "THEO_GIO" ? Math.max(1, Math.ceil(ms / 3_600_000)) : Math.max(1, Math.ceil(ms / 86_400_000));
   })();
   const tamTinh = donGia * soDon;
@@ -324,8 +354,9 @@ function DatPhongModal({
     e.preventDefault();
     setError(null);
 
-    if (new Date(ngayGioTra) <= new Date(ngayGioNhan)) {
-      setError("Ngày giờ trả phải sau ngày giờ nhận.");
+    const issue = stayError(ngayGioNhan, ngayGioTra);
+    if (issue) {
+      setError(issue);
       return;
     }
 
@@ -352,7 +383,7 @@ function DatPhongModal({
     <Modal
       title={`Đặt Phòng ${phong.soPhong}`}
       subtitle={`${phong.loaiPhong.tenLoaiPhong} • Tối đa ${phong.loaiPhong.sucChua ?? 2} khách`}
-      onClose={onClose}
+      onClose={saving ? () => {} : onClose}
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {error && (
@@ -373,7 +404,7 @@ function DatPhongModal({
                   : "bg-slate-50 text-slate-600 border-slate-200"
               }`}
             >
-              Theo ngày ({formatVND(phong.loaiPhong.giaTheoNgay)}/đêm)
+              Theo ngày ({formatVND(phong.loaiPhong.giaTheoNgay)}/ngày)
             </button>
             <button
               type="button"
@@ -395,7 +426,7 @@ function DatPhongModal({
             <input
               type="datetime-local"
               className="input-field"
-              value={ngayGioNhan}
+              min={hotelNow()} aria-label="Nhận phòng" value={ngayGioNhan}
               onChange={(e) => setNgayGioNhan(e.target.value)}
               required
             />
@@ -405,7 +436,7 @@ function DatPhongModal({
             <input
               type="datetime-local"
               className="input-field"
-              value={ngayGioTra}
+              min={ngayGioNhan} aria-label="Trả phòng" value={ngayGioTra}
               onChange={(e) => setNgayGioTra(e.target.value)}
               required
             />
@@ -422,18 +453,18 @@ function DatPhongModal({
           />
         </div>
 
-        <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
+        <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap gap-2 items-center justify-between">
           <div>
             <span className="text-xs text-slate-500 block">
-              Tạm tính ({soDon} {hinhThucThue === "THEO_GIO" ? "giờ" : "đêm"})
+              Tạm tính ({soDon} {hinhThucThue === "THEO_GIO" ? "giờ" : "ngày"})
             </span>
-            <span className="text-[11px] text-slate-400">Thanh toán tại khách sạn khi trả phòng</span>
+            <span className="text-xs text-slate-600">Thanh toán tại khách sạn khi trả phòng</span>
           </div>
           <strong className="text-xl text-emerald-700">{formatVND(tamTinh)}</strong>
         </div>
 
         <div className="flex justify-end gap-2.5 pt-1">
-          <button type="button" onClick={onClose} className="btn-secondary">
+          <button type="button" onClick={onClose} disabled={saving} className="btn-secondary">
             Huỷ
           </button>
           <button className="btn-primary px-6" type="submit" disabled={saving}>

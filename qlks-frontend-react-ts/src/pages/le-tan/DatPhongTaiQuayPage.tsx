@@ -1,3 +1,4 @@
+import { hotelNow } from "../khach-hang/stay";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import DashboardLayout from "../../components/DashboardLayout";
@@ -8,22 +9,10 @@ import { ApiClientError } from "../../api/client";
 import type { HinhThucThue, Phong } from "../../types/auth";
 import { Loader2, AlertCircle, CheckCircle2, CalendarCheck, KeyRound, Calculator } from "lucide-react";
 
-function toLocalDateTimeInput(d: Date): string {
-  const pad = (n: number) => n.toString().padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-function defaultNhan(): string {
-  const d = new Date();
-  d.setSeconds(0, 0);
-  return toLocalDateTimeInput(d);
-}
-
-function defaultTra(): string {
-  const d = new Date();
-  d.setDate(d.getDate() + 1);
-  d.setHours(12, 0, 0, 0);
-  return toLocalDateTimeInput(d);
+function defaultTra() {
+  const end = new Date(hotelNow() + "Z");
+  end.setUTCHours(36, 0);
+  return end.toISOString().slice(0, 16);
 }
 
 export default function DatPhongTaiQuayPage() {
@@ -36,7 +25,7 @@ export default function DatPhongTaiQuayPage() {
 
   const [maPhong, setMaPhong] = useState<number>(Number(searchParams.get("maPhong")) || 0);
   const [hinhThucThue, setHinhThucThue] = useState<HinhThucThue>("THEO_NGAY");
-  const [ngayGioNhan, setNgayGioNhan] = useState(defaultNhan());
+  const [ngayGioNhan, setNgayGioNhan] = useState(hotelNow());
   const [ngayGioTra, setNgayGioTra] = useState(defaultTra());
   const [hoTenKhach, setHoTenKhach] = useState("");
   const [soDienThoaiKhach, setSoDienThoaiKhach] = useState("");
@@ -57,11 +46,14 @@ export default function DatPhongTaiQuayPage() {
       const paramId = Number(searchParams.get("maPhong"));
       if (paramId && avail.some((p) => p.maPhong === paramId)) {
         setMaPhong(paramId);
+      } else if (paramId) {
+        setMaPhong(0);
+        setError("Phòng đã chọn không còn trống. Vui lòng chọn phòng khác.");
       } else if (avail.length > 0 && !maPhong) {
         setMaPhong(avail[0].maPhong);
       }
     } catch {
-      // ignore
+      setError("Không tải được danh sách phòng. Vui lòng thử lại.");
     } finally {
       setLoadingPhong(false);
     }
@@ -79,23 +71,23 @@ export default function DatPhongTaiQuayPage() {
 
   const estimate = useMemo(() => {
     if (!selectedRoom) return { units: 0, unitLabel: "ngày", total: 0 };
-    const ms = new Date(ngayGioTra).getTime() - new Date(ngayGioNhan).getTime();
-    if (ms <= 0) return { units: 0, unitLabel: hinhThucThue === "THEO_GIO" ? "giờ" : "đêm", total: 0 };
+    const ms = Date.parse(ngayGioTra + "Z") - Date.parse(ngayGioNhan + "Z");
+    if (!Number.isFinite(ms) || ms <= 0) return { units: 0, unitLabel: hinhThucThue === "THEO_GIO" ? "giờ" : "ngày", total: 0 };
     if (hinhThucThue === "THEO_GIO") {
       const hours = Math.max(1, Math.ceil(ms / 3_600_000));
       return { units: hours, unitLabel: "giờ", total: hours * selectedRoom.loaiPhong.giaTheoGio };
     }
     const days = Math.max(1, Math.ceil(ms / 86_400_000));
-    return { units: days, unitLabel: "đêm", total: days * selectedRoom.loaiPhong.giaTheoNgay };
+    return { units: days, unitLabel: "ngày", total: days * selectedRoom.loaiPhong.giaTheoNgay };
   }, [selectedRoom, ngayGioNhan, ngayGioTra, hinhThucThue]);
 
   async function handleCheckAvailability() {
-    if (!maPhong) return;
+    if (!selectedRoom) return;
     setChecking(true);
     setConTrong(null);
     setError(null);
     try {
-      const ok = await kiemTraPhongConTrong(maPhong, ngayGioNhan, ngayGioTra);
+      const ok = await kiemTraPhongConTrong(maPhong, checkInNgay ? hotelNow() : ngayGioNhan, ngayGioTra);
       setConTrong(ok);
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Không kiểm tra được tình trạng phòng.");
@@ -108,11 +100,16 @@ export default function DatPhongTaiQuayPage() {
     e.preventDefault();
     setError(null);
 
-    if (!maPhong) {
+    if (!selectedRoom) {
       setError("Vui lòng chọn phòng.");
       return;
     }
-    if (new Date(ngayGioTra) <= new Date(ngayGioNhan)) {
+    const start = checkInNgay ? hotelNow() : ngayGioNhan;
+    if (start < hotelNow()) {
+      setError("Giờ nhận phòng đã qua. Vui lòng chọn lại.");
+      return;
+    }
+    if (ngayGioTra <= start) {
       setError("Ngày giờ trả phải sau ngày giờ nhận.");
       return;
     }
@@ -122,7 +119,7 @@ export default function DatPhongTaiQuayPage() {
       const res = await datPhongTaiQuay({
         maPhong,
         hinhThucThue,
-        ngayGioNhanDuKien: ngayGioNhan.length === 16 ? `${ngayGioNhan}:00` : ngayGioNhan,
+        ngayGioNhanDuKien: start + ":00",
         ngayGioTraDuKien: ngayGioTra.length === 16 ? `${ngayGioTra}:00` : ngayGioTra,
         hoTenKhach: hoTenKhach.trim(),
         soDienThoaiKhach: soDienThoaiKhach.trim(),
@@ -183,7 +180,7 @@ export default function DatPhongTaiQuayPage() {
               <label className="block text-xs font-semibold text-slate-700">Chọn phòng trống *</label>
               <select
                 className="input-field font-medium"
-                value={maPhong}
+                disabled={checking} value={maPhong}
                 onChange={(e) => {
                   setMaPhong(Number(e.target.value));
                   setConTrong(null);
@@ -236,7 +233,7 @@ export default function DatPhongTaiQuayPage() {
               <input
                 type="datetime-local"
                 className="input-field"
-                value={ngayGioNhan}
+                disabled={checkInNgay || checking} value={ngayGioNhan}
                 onChange={(e) => {
                   setNgayGioNhan(e.target.value);
                   setConTrong(null);
@@ -249,7 +246,7 @@ export default function DatPhongTaiQuayPage() {
               <input
                 type="datetime-local"
                 className="input-field"
-                value={ngayGioTra}
+                disabled={checking} value={ngayGioTra}
                 onChange={(e) => {
                   setNgayGioTra(e.target.value);
                   setConTrong(null);
@@ -265,15 +262,20 @@ export default function DatPhongTaiQuayPage() {
               <input
                 type="checkbox"
                 checked={checkInNgay}
-                onChange={(e) => setCheckInNgay(e.target.checked)}
+                disabled={checking}
+                onChange={(e) => {
+                  setCheckInNgay(e.target.checked);
+                  if (e.target.checked) setNgayGioNhan(hotelNow());
+                  setConTrong(null);
+                }}
                 className="mt-1 w-4 h-4 accent-navy rounded"
               />
               <div>
                 <span className="text-sm font-semibold text-navy block">
-                  Khách nhận phòng ở ngay (Check-in trực tiếp)
+                  Nhận phòng ngay
                 </span>
                 <span className="text-xs text-slate-500">
-                  Bật mục này nếu khách đã có mặt tại quầy và nhận chìa khoá ngay lập tức.
+                  {checkInNgay ? "Giờ nhận được ghi khi giao phòng." : "Chỉ giữ chỗ. Khách sẽ nhận phòng sau."}
                 </span>
               </div>
             </label>
@@ -281,7 +283,7 @@ export default function DatPhongTaiQuayPage() {
             <button
               type="button"
               onClick={handleCheckAvailability}
-              disabled={!maPhong || checking}
+              disabled={!selectedRoom || checking || !ngayGioNhan || !ngayGioTra}
               className="btn-secondary text-xs py-2 shrink-0"
             >
               {checking ? <Loader2 className="animate-spin" size={14} /> : <CalendarCheck size={14} />}
@@ -310,7 +312,7 @@ export default function DatPhongTaiQuayPage() {
             />
           </div>
 
-          <button type="submit" disabled={saving || phongList.length === 0} className="btn-primary w-full py-3">
+          <button type="submit" disabled={saving || checking || conTrong === false || !selectedRoom} className="btn-primary w-full py-3">
             {saving ? <Loader2 className="animate-spin" size={16} /> : <KeyRound size={16} />}
             {checkInNgay ? "Hoàn tất Đặt & Check-in giao phòng" : "Xác nhận Đặt giữ phòng"}
           </button>
@@ -363,7 +365,9 @@ export default function DatPhongTaiQuayPage() {
             </div>
           ) : (
             <p className="text-sm text-slate-400 py-6 text-center">
-              Hiện chưa có phòng nào ở trạng thái Trống. Hãy kiểm tra mục Sơ đồ phòng.
+              {phongList.length === 0
+                ? "Hiện chưa có phòng nào ở trạng thái Trống. Hãy kiểm tra mục Sơ đồ phòng."
+                : "Vui lòng chọn một phòng trống để xem tạm tính."}
             </p>
           )}
         </div>
