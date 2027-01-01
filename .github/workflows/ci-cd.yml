@@ -143,7 +143,7 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Trivy Vulnerability Scan (Backend Image)
-        uses: aquasecurity/trivy-action@v0.30.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: ${{ env.REGISTRY }}/${{ steps.repo.outputs.owner }}/qlks-backend:${{ github.sha }}
           format: table
@@ -151,7 +151,7 @@ jobs:
           severity: CRITICAL,HIGH
 
       - name: Trivy Vulnerability Scan (Frontend Image)
-        uses: aquasecurity/trivy-action@v0.30.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: ${{ env.REGISTRY }}/${{ steps.repo.outputs.owner }}/qlks-frontend:${{ github.sha }}
           format: table
